@@ -1,0 +1,44 @@
+# Giggle
+
+An Expo SDK 58 dating prototype for Android, iOS and web. All profiles, compatibility scores, conversations and replies are fictional. The app works with bundled images and local data. It has no server, account system or runtime API integrations.
+
+## Run locally
+
+Use Node 24 LTS or newer and npm.
+
+```sh
+npm install
+npx expo start
+```
+
+Press **i** for an iOS simulator or **a** for an Android emulator with the corresponding development tools installed. On a phone, use an Expo client compatible with SDK 58.
+
+For web, run `npx expo start --web`. The desktop navigation moves to the top and Chats opens a split inbox.
+
+## Try the flows
+
+- Drag a card past 23% of its width or use the cross and heart. The middle button undoes the most recent reaction. Open the sliders to filter by category.
+- Every second like can trigger a match while candidates remain. The app ranks eligible profiles by tag overlap. Undo keeps matches with existing conversations.
+- Open Chats to search by name, send a message or share a liked meme. Replies are scripted with a short delay.
+- Start a blind date, send an icebreaker and request a reveal. The second person's consent is simulated. Continuing after reveal adds the conversation to Chats. Ending a date removes that date and its thread.
+- Profile includes a liked gallery and a breakdown of the two tags per liked meme. Settings controls age, distance, discovery, online indicators and in-app alerts. Blocks hide conversations. Reports stay on the device.
+
+Zustand persists state under `giggle-v1` using AsyncStorage. Clear site or app data to reset the demo. In-flight timers and temporary UI panels reset on reload.
+
+## Project map
+
+- `app/` contains Expo Router screens and layouts.
+- `components/` contains shared styling, controls, cards, conversations and forms.
+- `data/` contains 20 captioned memes, 12 profiles including the viewer, and five initial conversations.
+- `store/` contains reaction history, matching, chat simulation and persistence.
+- `assets/` contains local photos. See [photo sources](assets/SOURCES.md). The people pictured are models for fictional profiles and have no implied connection to the app.
+
+## Validate
+
+```sh
+npm run typecheck
+npx expo install --check
+npx expo export --platform web
+```
+
+Serve the exported `dist/` folder with a single-page fallback to `index.html` for direct routes. Use `npx expo export --platform all` to check native JavaScript bundles too.
