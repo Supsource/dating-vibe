@@ -1,0 +1,10 @@
+{
+  "expo": {
+    "name": "Giggle",
+    "slug": "giggle",
+    "scheme": "giggle",
+    "plugins": ["expo-router"],
+    "web": { "bundler": "metro" },
+    "ios": { "supportsTablet": true }
+  }
+}
