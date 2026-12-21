@@ -1,9 +1,10 @@
+import { streamChat } from "../src/stream.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { sandbox } from "../src/sandbox.js";
-async function setup(t) {
-  const app = await sandbox();
+async function setup(t, stream) {
+  const app = await sandbox(stream);
   t.after(() => app.close());
   return async (
     user,
@@ -195,7 +196,7 @@ test("the full catalog is unique and supports matching, sharing and undo", async
   const {
     rooms: [room],
   } = await call("alice");
-  assert.equal(room.score, 100);
+  assert.equal(room.score, 75);
   await call("alice", "/rooms/" + room.id + "/messages", {
     text: "Shared a meme",
     meme: 10019,
@@ -204,4 +205,156 @@ test("the full catalog is unique and supports matching, sharing and undo", async
   await call("alice", "/reactions", { meme: 10020, like: true }, "POST", 400);
   await call("alice", "/reactions/latest", undefined, "DELETE");
   assert.deepEqual((await call("alice")).history, [{ id: 20, like: true }]);
+});
+
+test("different cards match by category, disagreement lowers the score and undo restores it", async (t) => {
+  const call = await setup(t);
+  for (const meme of [20, 420])
+    await call("alice", "/reactions", { meme, like: true });
+  await call("bob", "/reactions", { meme: 820, like: true });
+  assert.equal((await call("bob")).rooms.length, 0);
+  await call("bob", "/reactions", { meme: 1220, like: true });
+  const room = async (user) => (await call(user)).rooms[0];
+  const initial = await room("alice");
+  assert.deepEqual(initial.common, []);
+  assert.deepEqual(initial.tags, ["Dating", "Delulu"]);
+  assert.equal(initial.score, 75);
+  assert.equal((await room("bob")).score, initial.score);
+  await call("bob", "/reactions", { meme: 21, like: false });
+  await call("alice", "/reactions", { meme: 421, like: true });
+  const conflict = (await room("alice")).score;
+  assert.ok(conflict < initial.score);
+  await call("alice", "/reactions/latest", undefined, "DELETE");
+  await call("alice", "/reactions", { meme: 421, like: false });
+  assert.ok((await room("alice")).score > initial.score);
+  await call("alice", "/reactions/latest", undefined, "DELETE");
+  await call("bob", "/reactions/latest", undefined, "DELETE");
+  assert.equal((await room("bob")).score, initial.score);
+});
+
+test("shared skips alone cannot qualify people with opposing tastes", async (t) => {
+  const call = await setup(t);
+  for (const user of ["alice", "bob"]) {
+    for (const meme of [22, 422, 822])
+      await call(user, "/reactions", { meme, like: false });
+    for (const meme of [20, 420, 21, 421])
+      await call(user, "/reactions", {
+        meme,
+        like: (meme % 2 === 0) === (user === "alice"),
+      });
+  }
+  assert.equal((await call("alice")).rooms.length, 0);
+});
+
+test("the best category fit wins even when another candidate liked the exact cards", async (t) => {
+  const call = await setup(t);
+  await call("bob", "/settings", { visible: false }, "PATCH");
+  for (const meme of [20, 420])
+    await call("bob", "/reactions", { meme, like: true });
+  for (const meme of [21, 22])
+    await call("bob", "/reactions", { meme, like: false });
+  for (const meme of [820, 1220])
+    await call("carol", "/reactions", { meme, like: true });
+  await call("bob", "/settings", { visible: true }, "PATCH");
+  for (const meme of [20, 420])
+    await call("alice", "/reactions", { meme, like: true });
+  assert.equal((await call("alice")).rooms[0].profile.name, "Carol");
+});
+
+test("Stream sessions require active membership and use anonymous aliases", async (t) => {
+  const sent = [],
+    created = [],
+    removed = [];
+  const sdk = {
+    upsertUsers: async () => {},
+    generateUserToken: ({ user_id, validity_in_seconds }) => {
+      assert.equal(validity_in_seconds, 900);
+      return "test-" + user_id;
+    },
+    chat: {
+      channel: (type, cid) => ({
+        cid,
+        getOrCreate: async (data) => created.push(data),
+        sendMessage: async (data) => sent.push(data.message),
+        delete: async () => removed.push(cid),
+      }),
+    },
+  };
+  const stream = streamChat(
+    { STREAM_API_KEY: "test", STREAM_API_SECRET: "local-test" },
+    sdk,
+  );
+  const call = await setup(t, stream);
+  await call("alice", "/blind", {});
+  const { room } = await call("bob", "/blind", {});
+  const path = "/rooms/" + room;
+  await call("carol", path + "/stream", {}, "POST", 404);
+  assert.equal(created.length, 0);
+  const a = await call("alice", path + "/stream", {});
+  const b = await call("bob", path + "/stream", {});
+  assert.notEqual(a.userId, b.userId);
+  assert.equal(a.channelId, b.channelId);
+  assert.equal(created.length, 1);
+  assert.equal(created[0].data.members.length, 2);
+  assert.equal(JSON.stringify(a).includes("local-test"), false);
+  assert.equal(JSON.stringify(created).includes("00000000-0000"), false);
+  await call(
+    "alice",
+    path + "/messages",
+    { text: "Hello", meme: 5 },
+    "POST",
+    403,
+  );
+  assert.equal(sent.length, 0);
+  await call("alice", path + "/messages", { text: "Hello" });
+  assert.equal(sent[0].user_id, a.userId);
+  assert.equal(sent[0].text, "Hello");
+  await call("alice", path + "/safety", { blocked: true });
+  assert.deepEqual(removed, [a.channelId]);
+  await call("bob", path + "/stream", {}, "POST", 404);
+});
+
+test("chat attachments, scoped quotes and per-user reactions", async (t) => {
+  const call = await setup(t);
+  await call("alice", "/blind", {});
+  const { room } = await call("bob", "/blind", {});
+  const path = "/rooms/" + room;
+  const { id: attachment } = await call(
+    "alice",
+    "/media/photo",
+    await readFile(new URL("../../assets/images/0.jpg", import.meta.url)),
+  );
+  await call(
+    "bob",
+    path + "/messages",
+    { text: "Photo", attachment },
+    "POST",
+    403,
+  );
+  const { id } = await call("alice", path + "/messages", {
+    text: "Photo",
+    attachment,
+  });
+  await call("bob", path + "/messages", { text: "Nice!", quoted: id });
+  await call(
+    "bob",
+    path + "/messages",
+    { text: "?", quoted: id + 42 },
+    "POST",
+    400,
+  );
+  await call("bob", path + "/reaction", { message: id, type: "heart" });
+  await call(
+    "carol",
+    path + "/reaction",
+    { message: id, type: "heart" },
+    "POST",
+    404,
+  );
+  const [photo, answer] = (await call("alice")).rooms[0].messages;
+  assert.ok(photo.attachment.startsWith("data:image/"));
+  assert.equal(photo.theirReaction, "heart");
+  assert.deepEqual(answer.quote, { mine: true, text: "Photo", id });
+  await call("bob", path + "/reaction", { message: id, type: null });
+  assert.equal((await call("bob")).rooms[0].messages[0].myReaction, null);
 });
