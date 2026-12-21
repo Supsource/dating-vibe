@@ -79,7 +79,7 @@ export async function upload(db, storage, uid, kind, bytes) {
     );
     requireThat(rows.length, 409, "Create a profile first");
     const count = await tx.query(
-      "select count(*) as n from giggle.media where owner=$1",
+      "select count(*) as n from giggle.media m where owner=$1 and not exists(select from giggle.messages where attachment=m.id)",
       [uid],
     );
     requireThat(+count.rows[0].n < 40, 429, "Media limit reached");
