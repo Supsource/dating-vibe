@@ -1,9 +1,33 @@
+import Constants from "expo-constants";
 import { create } from "zustand";
 import { Platform } from "react-native";
-import { initial, Message, memes, people } from "@/data";
+import {
+  initial,
+  Message,
+  memes,
+  people,
+  installCatalog,
+  type Card,
+} from "@/data";
 import { liveProfiles } from "@/data/matches";
 
-const base = process.env.EXPO_PUBLIC_API_URL?.replace(/\/$/, "");
+function apiBase() {
+  const configured = process.env.EXPO_PUBLIC_API_URL?.replace(/\/$/, "");
+  if (!__DEV__ || Platform.OS === "web" || !configured) return configured;
+  // In Expo Go localhost is the phone. Follow Metro on private Wi-Fi only.
+  const host = Constants.expoConfig?.hostUri?.split(":")[0];
+  if (
+    !host ||
+    !/^(?:10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.)/.test(host) ||
+    !/^\d{1,3}(?:\.\d{1,3}){3}$/.test(host)
+  )
+    return configured;
+  return configured.replace(
+    /^http:\/\/(?:127\.0\.0\.1|localhost)(?=[:/]|$)/,
+    "http://" + host,
+  );
+}
+export const base = apiBase();
 export const live = !!base;
 export const sandbox = live && process.env.EXPO_PUBLIC_SANDBOX === "true";
 export const connection = create(() => ({
@@ -39,6 +63,8 @@ type Snapshot = Pick<
   | "history"
 > & {
   profile: Profile | null;
+  categories?: string[];
+  catalog: number;
   rooms: Room[];
   searching: boolean;
   media: { voice: string | null; photos: string[] };
@@ -102,30 +128,27 @@ function fail(error: unknown) {
     error: error instanceof Error ? error.message : "Connection failed",
   });
 }
-let catalogLoaded = false;
-async function loadCatalog() {
-  if (sandbox || catalogLoaded) return;
-  const rows: typeof memes = await request("/catalog");
+let loaded = -1,
+  expires = 0;
+async function loadCatalog(revision: number, session: number) {
+  if (revision === loaded && Date.now() < expires) return;
+  const rows: Card[] = await request("/catalog");
   if (
-    rows.length !== 10000 ||
-    rows.some(
-      (row, i) =>
-        row.id !== i + 20 || !row.punchline || !row.prop || !row.tags?.length,
-    )
+    !Array.isArray(rows) ||
+    rows.some((row) => !row.image || !row.tags?.length)
   )
-    throw Error("Invalid catalog");
-  for (const row of rows) memes[row.id] = row;
-  catalogLoaded = true;
+    throw Error("Invalid meme catalog");
+  if (session !== epoch || revision < loaded) return;
+  installCatalog(rows);
+  loaded = revision;
+  expires = Date.now() + 180000;
 }
 export async function refresh() {
   const version = ++serial,
     session = epoch;
   try {
     const state: Snapshot = await request("/state");
-    if (state.profile)
-      await loadCatalog().catch(() =>
-        console.warn("Using bundled Giggle catalog"),
-      );
+    if (state.profile) await loadCatalog(state.catalog, session);
     if (session !== epoch || version <= applied) return;
     applied = version;
     if (!state.profile) {
@@ -204,6 +227,7 @@ export async function refresh() {
       searching,
     } = state;
     apply({
+      categories: state.categories ?? [],
       profile,
       photos,
       answers,
@@ -252,7 +276,16 @@ export async function media(uri: string, kind: "photo" | "voice") {
   mediaIds.set(uri, id);
   return id as string;
 }
-export async function saveLiveProfile(p: Profile) {
+export async function saveLiveProfile(
+  p: Profile & {
+    onboarding?: {
+      gender: string;
+      birthDate: string;
+      phone: string;
+      categories: string[];
+    };
+  },
+) {
   const session = epoch;
   const photos = [];
   for (const uri of p.photos) photos.push(await media(uri, "photo"));
