@@ -1,3 +1,4 @@
+import { live, mutate } from "@/store/live";
 import { KeyboardFrame, scrollProps } from "./Viewport";
 import { MatchProfile, ReplyPreview } from "./MatchProfile";
 import { Starters } from "./ProfilePrompts";
@@ -63,7 +64,7 @@ function ChatBubble({ m, id }: { m: Message; id: number }) {
         gap: 5,
       }}
     >
-      {m.reply && <ReplyPreview id={id} reply={m.reply} />}
+      {m.reply && <ReplyPreview id={id} reply={m.reply} own={!m.mine} />}
       {m.meme !== undefined ? (
         <View
           style={{
@@ -107,11 +108,12 @@ function MessageInput({
   set: (text: string) => void;
 }) {
   const [panel, open] = useState("");
-  function submit() {
-    if (draft.trim()) {
-      send(id, draft.trim());
-      set("");
-    }
+  const [sending, setSending] = useState(false);
+  async function submit() {
+    if (!draft.trim() || sending) return;
+    setSending(true);
+    if (await send(id, draft.trim())) set("");
+    setSending(false);
   }
   return (
     <>
@@ -129,6 +131,7 @@ function MessageInput({
         <TextInput
           accessibilityLabel="Message"
           style={[s.field, { flex: 1, minWidth: 0, maxHeight: 96 }]}
+          editable={!sending}
           placeholder="Message…"
           multiline={draft.includes("\n")}
           value={draft}
@@ -141,7 +144,7 @@ function MessageInput({
           bg={c.ink}
           color="white"
           label="Send message"
-          disabled={!draft.trim()}
+          disabled={sending || !draft.trim()}
           onPress={submit}
         />
       </View>
@@ -213,10 +216,18 @@ export function Conversation({
   const [draft, setDraft] = useState("");
   const focused = useIsFocused();
   useEffect(() => {
-    if (focused && unread.includes(id))
-      patch({ unread: unread.filter((i) => i !== id) });
+    if (focused && unread.includes(id)) {
+      if (live) void mutate("/rooms/" + id + "/read", {});
+      else patch({ unread: unread.filter((i) => i !== id) });
+    }
   }, [id, unread, focused]);
-  if (!people[id] || blocked.includes(id))
+  if (
+    !people[id] ||
+    blocked.includes(id) ||
+    (live &&
+      !useApp.getState().matches.includes(id) &&
+      useApp.getState().date !== id)
+  )
     return (
       <View>
         <Circle icon="chevron-back" label="Back" onPress={onExit} />
