@@ -1,11 +1,11 @@
-import { useState } from "react";
+import {ModalViewport,scrollProps} from "./Viewport"
+import { useState,useRef } from "react";
 import {
   Modal,
   View,
   ScrollView,
   TextInput,
-  KeyboardAvoidingView,
-  Platform,
+
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Image } from "expo-image";
@@ -69,6 +69,7 @@ export function MatchProfile({
   close: () => void;
   chat: () => void;
 }) {
+  const replyScroll=useRef<React.ComponentRef<typeof ScrollView>>(null)
   const allowed = useApp(
     (state) =>
       state.matches.includes(id) &&
@@ -127,9 +128,8 @@ export function MatchProfile({
       animationType={reduce ? "none" : "fade"}
       onRequestClose={reply ? cancel : close}
     >
-      <SafeAreaView style={{ flex: 1, backgroundColor: "#17141e73" }}>
-        <KeyboardAvoidingView
-          behavior={Platform.OS === "ios" ? "height" : undefined}
+      <ModalViewport><SafeAreaView style={{ flex: 1, backgroundColor: "#17141e73" }}>
+        <View
           style={{
             flex: 1,
             width: "100%",
@@ -161,7 +161,7 @@ export function MatchProfile({
                 onPress={finish}
               />
             </View>
-            <ScrollView
+            <ScrollView {...scrollProps}
               contentContainerStyle={{ padding: 18, paddingTop: 0, gap: 18 }}
             >
               {photo(0)}
@@ -234,8 +234,9 @@ export function MatchProfile({
                 justifyContent: "flex-end",
               }}
             >
-              <ScrollView
-                keyboardShouldPersistTaps="handled"
+              <ScrollView {...scrollProps}
+                onLayout={()=>replyScroll.current?.scrollToEnd({animated:false})}
+                ref={replyScroll}
                 style={{
                   flexGrow: 0,
                   backgroundColor: "white",
@@ -257,7 +258,7 @@ export function MatchProfile({
                   value={text}
                   onChangeText={set}
                   placeholder="Write a reply…"
-                  style={[s.field, { minHeight: 64 }]}
+                  style={[s.field, { minHeight: 64,maxHeight:108 }]}
                   multiline
                   maxLength={600}
                 />
@@ -269,8 +270,8 @@ export function MatchProfile({
               </ScrollView>
             </View>
           )}
-        </KeyboardAvoidingView>
-      </SafeAreaView>
+        </View>
+      </SafeAreaView></ModalViewport>
     </Modal>
   );
 }
