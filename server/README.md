@@ -16,7 +16,7 @@ npm ci
 EXPO_PUBLIC_API_URL=http://127.0.0.1:4000 EXPO_PUBLIC_SANDBOX=true npx expo start --web --localhost --port 8111
 ```
 
-Open http://localhost:8111 in two tabs. Pick Alice and Bob. Like the same two memes to match, then send a message. Use Carol for a blind date with either account. The two-minute search queue needs two people who have never matched. Both must request a reveal.
+Open http://localhost:8111 in two tabs. Pick Alice and Bob. Like several memes in the same categories to match, then send a message. Use Carol for a blind date with either account. The two-minute search queue needs two people who have never matched. Both must request a reveal.
 
 The sandbox binds to loopback, accepts only three test identities and uses in-memory PGlite with the same migration and routes. It loses data on restart. Do not expose it to a network or use personal data. The hosted entrypoint has no test authentication path.
 
@@ -61,7 +61,7 @@ All /v1 routes require a Supabase access token in the Authorization Bearer heade
 | PUT | /profile | Replace profile and attach owned media IDs |
 | PATCH | /settings | Update preferences, notifications, activity or discovery |
 | POST | /media/photo or /media/voice | Upload binary application/octet-stream up to 8 MiB and return a media ID |
-| POST | /reactions | Record a like or skip. Two shared likes qualify an eligible pair |
+| POST | /reactions | Record a like or skip. Rank eligible profiles using likes and skips |
 | DELETE | /reactions/latest | Undo the last reaction, retaining rooms with messages or safety records |
 | POST or DELETE | /blind | Join or cancel a blind search |
 | POST | /rooms/:id/messages | Send text, a liked meme, or a profile reply |
@@ -77,3 +77,13 @@ Run `npm --prefix server test` for HTTP and SQL tests. Hosted Auth, IAM, bucket 
 The current client polls every four seconds in the foreground, displays the newest 100 messages per conversation and keeps login tokens in memory. Reloading requires sign-in. Match compatibility uses the intersection divided by the union of liked memes. Age and visibility are enforced. Distance is saved but not enforced because the prototype has no verified coordinates. There are no push notifications, typing broadcasts, background workers or moderation dashboard. Reports are stored for review. Age is self-declared.
 
 Before public use, add abuse handling, account deletion and retention workflows, and media scanning/transcoding. Upload checks cover size, file signatures and ownership, not decoded audio duration or image metadata. Files remain private, but previously issued read URLs may work for up to five minutes after access changes. The 40-object account cap includes pending uploads until cleanup. Run a single instance for the in-process rate limiter or add a shared limiter.
+
+## Humour compatibility
+
+Each swipe contributes to two category totals. The [shared scorer](../utils/compatibility.ts) compares signed preferences across all categories, discounts negative preferences and pulls sparse evidence toward 50%. This percentage describes similarity, not a predicted probability. Regular matches require two likes each, at least one mutually positive category and 65% similarity. A new swipe selects the highest scoring eligible candidate. Blind searches rank queued users without a minimum. Existing conversations keep their room as scores change. Run the API with Node 24 from a checkout containing the shared utils directory.
+
+## Stream Chat
+
+Use a dedicated Stream Chat app. Keep authentication and permissions enabled. For the messaging channel type grant members read, typing and read-event access only. Restrict channel creation, membership changes, message writes and deletion to the server. Disable public user lookup and link previews. Keep the secret in server/.env only. Set STREAM_API_KEY and STREAM_API_SECRET together and restart the API. Leave both unset for database-only chat.
+
+POST /v1/rooms/:id/stream checks membership, blocks and room status before provisioning the private channel and issuing a renewable 15-minute token. The Expo client watches the open room and refreshes Giggle history on incoming messages. Regular accounts use pseudonyms and blind dates get separate per-room aliases. Additional aliases can count toward Stream usage. The API sends new message text, optional meme ID and reply kind to Stream. It retains full history and reply assets in Giggle. No historical backfill. Closing or blocking a room requests deletion of its Stream copy. Stream delivery and deletion are best effort. Check server warnings and reconcile failed deletions before production.
