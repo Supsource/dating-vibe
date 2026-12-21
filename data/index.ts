@@ -1,3 +1,4 @@
+import deck from "./deck.json";
 import { examples } from "./profile";
 const photos = [
   require("../assets/images/0.jpg"),
@@ -71,7 +72,15 @@ export const people = [
     "Travel, dogs",
   ][id % 4],
 }));
-export const memes = [
+type Card = {
+  id: number;
+  caption: string;
+  tags: string[];
+  image?: number;
+  punchline?: string;
+  prop?: string;
+};
+export const memes: Card[] = [
   [
     "Me acting mysterious after oversharing my entire life story",
     "Relatable",
@@ -113,6 +122,23 @@ export const memes = [
   ["Me recovering from a very demanding nap", "Sarcasm", "Pets"],
   ["My alarm and I are in a toxic relationship", "Relatable", "Chaos"],
 ].map(([caption, ...tags], id) => ({ id, caption, tags, image: pics[id] }));
+// Keep IDs stable for saved likes, matches and chat attachments.
+export const feedOrder: number[] = [];
+for (let n = 0; n < 10000; n++) {
+  const r = Math.floor(n / 20),
+    idx = ((n % 20) * 7 + r * 3) % 20;
+  const theme = deck[idx];
+  memes.push({
+    id: n + 20,
+    caption: theme.first[(r + idx * 3) % 20],
+    punchline: theme.last[(r + Math.floor(r / 100) + idx * 11) % 25],
+    prop: [...theme.icons][(r + idx) % 7],
+    tags: theme.tags,
+  });
+  feedOrder.push(n + 20);
+  if (n % 15 === 14 && n < 300) feedOrder.push(Math.floor(n / 15));
+}
+export const filters = ["All", ...new Set(memes.flatMap((m) => m.tags))];
 export type Message = {
   mine: boolean;
   text: string;
