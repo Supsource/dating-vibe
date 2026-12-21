@@ -1,3 +1,4 @@
+import { MatchProfile } from "@/components/MatchProfile";
 import { useState } from "react";
 import { View, TextInput, ScrollView } from "react-native";
 import { router } from "expo-router";
@@ -14,22 +15,41 @@ import {
   useWideScreen,
 } from "@/components/ui";
 import { Conversation } from "@/components/Conversation";
-function ChatListItem({ id, open }: { id: number; open: () => void }) {
+function ChatListItem({
+  id,
+  open,
+  profile,
+}: {
+  id: number;
+  open: () => void;
+  profile: () => void;
+}) {
   const { unread, threads, activity } = useApp(),
     last = threads[id].at(-1)!;
   return (
-    <Button onPress={open} style={[s.row, { paddingVertical: 9 }]}>
-      <UserAvatar id={id} size={56} online={activity} />
+    <View style={[s.row, { paddingVertical: 9 }]}>
+      <Button label={"View " + people[id].name + " profile"} onPress={profile}>
+        <UserAvatar id={id} size={56} online={activity} />
+      </Button>
       <View style={{ flex: 1, gap: 4 }}>
         <View style={s.row}>
-          <T b size={18} style={{ flex: 1 }}>
-            {people[id].name}
-          </T>
+          <Button
+            onPress={profile}
+            style={{ alignItems: "flex-start", flex: 1 }}
+          >
+            <T b size={18}>
+              {people[id].name}
+            </T>
+          </Button>
           <T color={c.grey} size={12}>
             {last.time}
           </T>
         </View>
-        <View style={s.row}>
+        <Button
+          label={"Open chat with " + people[id].name}
+          onPress={open}
+          style={[s.row, { minHeight: 30 }]}
+        >
           <T
             numberOfLines={1}
             style={{ flex: 1 }}
@@ -55,14 +75,15 @@ function ChatListItem({ id, open }: { id: number; open: () => void }) {
               </T>
             </View>
           )}
-        </View>
+        </Button>
       </View>
-    </Button>
+    </View>
   );
 }
 export default function Chats() {
   const { matches, threads, blocked, activity } = useApp(),
     [q, search] = useState(""),
+    [view, show] = useState(0),
     [selected, set] = useState(0),
     wide = useWideScreen();
   const ids = matches.filter(
@@ -117,7 +138,12 @@ export default function Chats() {
           contentContainerStyle={{ gap: 18 }}
         >
           {ids.map((i) => (
-            <Button key={i} style={{ gap: 6 }} onPress={() => open(i)}>
+            <Button
+              key={i}
+              style={{ gap: 6 }}
+              label={"View " + people[i].name + " profile"}
+              onPress={() => show(i)}
+            >
               <UserAvatar id={i} online={activity} size={62} />
               <T size={14}>{people[i].name}</T>
             </Button>
@@ -128,7 +154,12 @@ export default function Chats() {
         </T>
         {list.length ? (
           list.map((id) => (
-            <ChatListItem key={id} id={id} open={() => open(id)} />
+            <ChatListItem
+              key={id}
+              id={id}
+              profile={() => show(id)}
+              open={() => open(id)}
+            />
           ))
         ) : (
           <EmptyState
@@ -136,6 +167,9 @@ export default function Chats() {
           />
         )}
       </ScrollView>
+      {!!view && (
+        <MatchProfile id={view} close={() => show(0)} chat={() => open(view)} />
+      )}
       {wide &&
         (selected &&
         !blocked.includes(selected) &&
