@@ -6,7 +6,7 @@ See [backend setup and API reference](server/README.md) to test multiple account
 
 ## Connected development
 
-This workspace is linked to Giggle in the Melodex Supabase organization (Mumbai). The ignored local environment files select the live project. Run `npm --prefix server start` and `npx expo start --web --port 8081` in separate terminals. The Node API listens on the development machine at 127.0.0.1:4001. The in-memory sandbox uses a different port. Physical phones need a reachable HTTPS API URL. A fresh clone without environment files uses the offline demo.
+This workspace is linked to Giggle in the Melodex Supabase organization (Mumbai). The ignored local environment files select the live project. Run `npm --prefix server start` and `npx expo start --web --port 8081` in separate terminals. The Node API listens on the development machine at 127.0.0.1:4001. The in-memory sandbox uses a different port. For Expo Go on trusted Wi-Fi, set HOST=0.0.0.0 in server/.env and restart the API. Native development builds replace the loopback API hostname with Metro’s private IPv4 address. Use a reachable HTTPS API URL on other networks and in production. A fresh clone without environment files uses the offline demo.
 
 ## Run locally
 
@@ -51,3 +51,9 @@ npx expo export --platform web
 ```
 
 Serve the exported `dist/` folder with a single-page fallback to `index.html` for direct routes. Use `npx expo export --platform all` to check native JavaScript bundles too.
+
+## Meme studio
+
+Run `npm --prefix admin ci` once, then `npm run admin` from the root and open http://127.0.0.1:4173 on this computer. Run `npm run backend` and Expo separately. The admin server reads the same ignored server/.env as the API. It is intended for one trusted local operator. Anyone with local access can publish. Never expose or proxy the admin port to the internet.
+
+Choose one or more static PNG, JPEG or WebP files, set a description and two categories for each, and publish. Images are auto-oriented and fitted onto white 1080 × 1350 WebP cards without cropping. The authenticated feed checks for updates on its next foreground sync. Only uploaded cards enter the deck. The admin panel shows the latest 12. Run `node --test admin/upload.test.js` to test publishing through matching without touching live data.
