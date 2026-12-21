@@ -1,3 +1,4 @@
+import {scrollProps} from "@/components/Viewport"
 import { scheduleOnRN } from "react-native-worklets";
 import {
   View,
@@ -242,12 +243,14 @@ export default function Feed() {
         !history.some((h) => h.id === m.id),
     )
     .map((m) => m.id);
-  const h = Math.max(315, Math.min(570, height - (wide ? 318 : 365))),
-    w = Math.min(width - 52, 470, h * 1.06);
+  const [viewport,measure]=useState({width,height:height-(wide?82:144)})
+  const h=Math.max(300,Math.min(570, viewport.height-(wide?230:214))),
+  w=Math.min(viewport.width-52,470,h*1.06);
   return (
     <>
       {!wide && <MobileHeader />}
-      <ScrollView
+      <ScrollView {...scrollProps} style={{flex:1}}
+        onLayout={({nativeEvent:{layout}})=>measure({width:layout.width,height:layout.height})}
         contentContainerStyle={{
           flexGrow: 1,
           alignItems: "center",
