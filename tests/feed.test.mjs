@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { nextCards } from "../utils/feed.ts";
+import { nextCards, updateDeck } from "../utils/feed.ts";
 const cards = Array.from({ length: 120 }, (_, id) => ({
   id,
   caption: String(id),
@@ -50,4 +50,61 @@ test("repeated lines wait until fresh combinations run out", () => {
   deck[1].caption = deck[0].caption;
   deck[2].punchline = deck[0].punchline;
   assert.equal(nextCards(deck, [{ id: 0, like: true }], "a")[0], 3);
+});
+
+test("the exposed card becomes the front on every like and skip, even after polling", () => {
+  let deck = updateDeck(cards, [], "a", "All");
+  const history = [];
+  while (deck.ids.length) {
+    const [front, preview] = deck.ids;
+    history.push({ id: front, like: history.length % 2 === 0 });
+    deck = updateDeck(cards, [...history], "a", "All", deck);
+    assert.equal(deck.ids[0], preview);
+    assert.equal(
+      updateDeck(cards, structuredClone(history), "a", "All", deck),
+      deck,
+    );
+  }
+  assert.equal(new Set(history.map((h) => h.id)).size, cards.length);
+});
+test("undo restores the swiped card and filters and accounts reset previews", () => {
+  const first = updateDeck(cards, [], "a", "All");
+  const history = [{ id: first.ids[0], like: false }];
+  const next = updateDeck(cards, history, "a", "All", first);
+  assert.deepEqual(
+    updateDeck(cards, [], "a", "All", next).ids.slice(0, 2),
+    first.ids.slice(0, 2),
+  );
+  assert.deepEqual(
+    updateDeck(cards, history, "a", "Cats", next).ids,
+    nextCards(cards, history, "a", "Cats"),
+  );
+  assert.deepEqual(
+    updateDeck(cards, [], "b", "All", next).ids,
+    nextCards(cards, [], "b"),
+  );
+});
+test("uploads wake an empty deck and keep the preview stable with sparse IDs", () => {
+  const deck = updateDeck([], [], "member", "All");
+  const uploads = cards
+    .slice(0, 4)
+    .map((card, i) => ({ ...card, id: 10021 + 2 * i }));
+  const live = updateDeck(uploads, [], "member", "All", deck);
+  assert.equal(live.ids.length, 3);
+  const updated = updateDeck(
+    [...uploads, { ...cards[6], id: 10100 }],
+    [],
+    "member",
+    "All",
+    live,
+  );
+  assert.deepEqual(updated.ids.slice(0, 2), live.ids.slice(0, 2));
+  const after = updateDeck(
+    uploads,
+    [{ id: live.ids[0], like: true }],
+    "member",
+    "All",
+    live,
+  );
+  assert.equal(after.ids[0], live.ids[1]);
 });
