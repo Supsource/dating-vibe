@@ -1,3 +1,6 @@
+import { deliver } from "./stream.js";
+import { compareTaste } from "../../utils/compatibility.ts";
+import { tastes } from "./tastes.js";
 import { requireThat } from "./validation.js";
 
 // Serialize pair creation and undo so simultaneous likes and searches cannot
@@ -6,23 +9,32 @@ export const lock = (tx) => tx.query("select pg_advisory_xact_lock(777009)");
 export async function pair(tx, uid, blind, cause = null) {
   const { rows } = await tx.query(
     `
- select other.uid,count(distinct shared.meme) as overlap
+ select other.uid
  from giggle.profiles me join giggle.profiles other on other.uid<>me.uid
- left join giggle.reactions mine on mine.uid=me.uid and mine.liked
- left join giggle.reactions shared on shared.uid=other.uid and shared.meme=mine.meme and shared.liked
  where me.uid=$1 and me.visible and other.visible
  and (me.profile->>'age')::int between (other.preferences->>'min')::int and (other.preferences->>'max')::int
  and (other.profile->>'age')::int between (me.preferences->>'min')::int and (me.preferences->>'max')::int
  and not exists(select from giggle.rooms where a=least(me.uid,other.uid) and b=greatest(me.uid,other.uid))
  and (not $2 or (other.queued>now()-interval '2 minutes' and not exists(
  select from giggle.rooms where blind and not ended and (a=other.uid or b=other.uid))))
- group by other.uid,other.queued
- having count(distinct shared.meme)>=case when $2 then 0 else 2 end
- order by overlap desc,other.queued nulls last,other.uid limit 1`,
+ order by other.queued nulls last,other.uid`,
     [uid, blind],
   );
   if (!rows.length) return null;
-  const peer = rows[0].uid;
+  const profiles = await tastes(tx, [uid, ...rows.map((r) => r.uid)]);
+  let peer = null,
+    best = -1;
+  for (const candidate of rows) {
+    const { qualifies, score } = compareTaste(
+      profiles.get(uid),
+      profiles.get(candidate.uid),
+    );
+    if ((blind || qualifies) && score > best) {
+      peer = candidate.uid;
+      best = score;
+    }
+  }
+  if (!peer) return null;
   const result = await tx.query(
     "insert into giggle.rooms(a,b,blind,cause) values(least($1::uuid,$2::uuid),greatest($1::uuid,$2::uuid),$3,$4) returning id",
     [uid, peer, blind, cause],
@@ -55,10 +67,10 @@ export async function react(tx, uid, { meme, like }) {
     [uid, meme, like],
   );
   return {
-    room: like && rows.length ? await pair(tx, uid, false, rows[0].seq) : null,
+    room: rows.length ? await pair(tx, uid, false, rows[0].seq) : null,
   };
 }
-export async function undo(tx, uid) {
+export async function undo(tx, uid, stream) {
   await lock(tx);
   const { rows } = await tx.query(
     "select seq from giggle.reactions where uid=$1 order by seq desc limit 1",
@@ -66,10 +78,12 @@ export async function undo(tx, uid) {
   );
   if (!rows.length) return;
   const seq = rows[0].seq;
-  await tx.query(
-    "delete from giggle.rooms r where cause=$1 and not exists(select from giggle.messages where room=r.id) and not exists(select from giggle.safety where room=r.id)",
+  const removed = await tx.query(
+    "delete from giggle.rooms r where cause=$1 and not exists(select from giggle.messages where room=r.id) and not exists(select from giggle.safety where room=r.id) returning *",
     [seq],
   );
+  if (stream)
+    for (const r of removed.rows) await deliver(() => stream.close(r));
   await tx.query("delete from giggle.reactions where seq=$1", [seq]);
 }
 export async function roomFor(tx, uid, id, moderation = false) {
@@ -92,8 +106,32 @@ export async function roomFor(tx, uid, id, moderation = false) {
   }
   return room;
 }
-export async function send(tx, uid, id, { text, meme, reply }) {
+export async function send(tx, uid, id, body) {
   const room = await roomFor(tx, uid, id);
+  const { meme, reply, attachment, quoted } = body;
+  if (quoted)
+    requireThat(
+      (
+        await tx.query(
+          "select id from giggle.messages where room=$1 and id=$2",
+          [id, quoted],
+        )
+      ).rows.length,
+      400,
+      "Invalid reply",
+    );
+  if (attachment) {
+    await tx.query("select uid from giggle.profiles where uid=$1 for update", [
+      uid,
+    ]);
+    const { rows } = await tx.query(
+      "select kind from giggle.media where owner=$1 and id=$2",
+      [uid, attachment],
+    );
+    requireThat(rows.length, 403, "Attachment unavailable");
+    body.kind = rows[0].kind;
+    body.text = body.kind === "voice" ? "Voice note" : "Photo";
+  }
   if (meme !== undefined) {
     const liked = await tx.query(
       "select from giggle.reactions where uid=$1 and meme=$2 and liked",
@@ -125,8 +163,16 @@ export async function send(tx, uid, id, { text, meme, reply }) {
       );
   }
   const { rows } = await tx.query(
-    "insert into giggle.messages(room,sender,body,meme,reply) values($1,$2,$3,$4,$5) returning id",
-    [id, uid, text, meme ?? null, reply ?? null],
+    "insert into giggle.messages(room,sender,body,meme,reply,attachment,quoted) values($1,$2,$3,$4,$5,$6,$7) returning id",
+    [
+      id,
+      uid,
+      body.text,
+      meme ?? null,
+      reply ?? null,
+      attachment ?? null,
+      quoted ?? null,
+    ],
   );
   return rows[0];
 }
