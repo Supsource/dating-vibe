@@ -1,6 +1,6 @@
 # Giggle API
 
-The API runs on Node 24 with Fastify. Supabase Auth verifies user sessions, Postgres stores application data, and AWS S3 stores profile media. GET /v1/catalog serves 10,000 original setup and punchline combinations with bundled reaction artwork. IDs 0–19 remain bundled photo cards. Keep IDs stable. The frozen catalog migration and offline deck were built from content/sets.txt with content/build.js. Add new migrations for future changes.
+The API runs on Node 24 with Fastify. Supabase Auth verifies user sessions, Postgres stores application data, and AWS S3 stores profile media. GET /v1/catalog serves uploaded 4:5 image cards using private signed S3 URLs. Legacy rows without an asset remain archived to preserve old references. Their reactions do not affect the current feed or matching.
 
 ## Try two accounts locally
 
@@ -16,7 +16,7 @@ npm ci
 EXPO_PUBLIC_API_URL=http://127.0.0.1:4000 EXPO_PUBLIC_SANDBOX=true npx expo start --web --localhost --port 8111
 ```
 
-Open http://localhost:8111 in two tabs. Pick Alice and Bob. Like several memes in the same categories to match, then send a message. Use Carol for a blind date with either account. The two-minute search queue needs two people who have never matched. Both must request a reveal.
+Open http://localhost:8111 in two tabs. Pick Alice and Bob. The sandbox has no live uploads. Use the linked development API and phone test accounts for the full feed. Use Carol for a blind date with either account. The two-minute search queue needs two people who have never matched. Both must request a reveal.
 
 The sandbox binds to loopback, accepts only three test identities and uses in-memory PGlite with the same migration and routes. It loses data on restart. Do not expose it to a network or use personal data. The hosted entrypoint has no test authentication path.
 
@@ -38,7 +38,13 @@ Apply this after creating the dedicated login giggle_api in the target database.
 ```sql
 grant usage on schema giggle to giggle_api;
 grant usage on all sequences in schema giggle to giggle_api;
+grant update(tags,removed,edits) on giggle.memes to giggle_api;
+drop policy if exists manage_upload on giggle.memes;
+create policy manage_upload on giggle.memes for update to giggle_api using(asset is not null) with check(asset is not null);
 grant select on giggle.memes to giggle_api;
+grant insert(caption,punchline,tags,prop,asset,digest,published) on giggle.memes to giggle_api;
+drop policy if exists upload_card on giggle.memes;
+create policy upload_card on giggle.memes for insert to giggle_api with check(asset is not null);
 drop policy if exists catalog_read on giggle.memes;
 create policy catalog_read on giggle.memes for select to giggle_api using(true);
 do $$
@@ -87,3 +93,9 @@ Each swipe contributes to two category totals. The [shared scorer](../utils/comp
 Use a dedicated Stream Chat app. Keep authentication and permissions enabled. For the messaging channel type grant members read, typing and read-event access only. Restrict channel creation, membership changes, message writes and deletion to the server. Disable public user lookup and link previews. Keep the secret in server/.env only. Set STREAM_API_KEY and STREAM_API_SECRET together and restart the API. Leave both unset for database-only chat.
 
 POST /v1/rooms/:id/stream checks membership, blocks and room status before provisioning the private channel and issuing a renewable 15-minute token. The Expo client watches the open room and refreshes Giggle history on incoming messages. Regular accounts use pseudonyms and blind dates get separate per-room aliases. Additional aliases can count toward Stream usage. The API sends new message text, optional meme ID and reply kind to Stream. It retains full history and reply assets in Giggle. No historical backfill. Closing or blocking a room requests deletion of its Stream copy. Stream delivery and deletion are best effort. Check server warnings and reconcile failed deletions before production.
+
+## Phone sign-in
+
+New users start with Full name. Returning users choose Log in. Use a country code and digits. For local testing only, set NODE_ENV=development and GIGGLE_TEST_PHONE_SECRET to a stable random value in server/.env. The API displays the random six-digit test code to the requester. It expires after five minutes, five attempts, a resend or successful use. Anyone with a test number can sign in as that test user. Use fictitious numbers on a trusted network only. Keep this mode away from real users and private data.
+
+Test accounts use separate synthetic Supabase email credentials derived on the server. Keep the test secret private and stable. Existing email profiles are never claimed using a phone number. For production leave the test secret unset, configure Supabase phone authentication and SMS delivery, and use HTTPS. Production does not issue development codes.
