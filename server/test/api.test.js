@@ -172,3 +172,36 @@ test("browser roles cannot read private data and runtime role has access", async
     1,
   );
 });
+
+test("the full catalog is unique and supports matching, sharing and undo", async (t) => {
+  const call = await setup(t);
+  const rows = await call("alice", "/catalog");
+  assert.equal(rows.length, 10000);
+  const last = new Map();
+  for (const [index, m] of rows.entries()) {
+    assert.equal(m.id, index + 20);
+    for (const line of [m.caption, m.punchline]) {
+      if (last.has(line)) assert.ok(index - last.get(line) > 365);
+      last.set(line, index);
+    }
+  }
+  assert.equal(
+    new Set(rows.map((m) => m.caption + "\n" + m.punchline)).size,
+    10000,
+  );
+  for (const user of ["alice", "bob"])
+    for (const meme of [20, 10019])
+      await call(user, "/reactions", { meme, like: true });
+  const {
+    rooms: [room],
+  } = await call("alice");
+  assert.equal(room.score, 100);
+  await call("alice", "/rooms/" + room.id + "/messages", {
+    text: "Shared a meme",
+    meme: 10019,
+  });
+  assert.equal((await call("bob")).rooms[0].messages[0].meme, 10019);
+  await call("alice", "/reactions", { meme: 10020, like: true }, "POST", 400);
+  await call("alice", "/reactions/latest", undefined, "DELETE");
+  assert.deepEqual((await call("alice")).history, [{ id: 20, like: true }]);
+});
