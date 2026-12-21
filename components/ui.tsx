@@ -1,5 +1,5 @@
-import {SafeAreaView} from "react-native-safe-area-context"
-import {FormScroll,scrollProps} from "./Viewport"
+import { SafeAreaView } from "react-native-safe-area-context";
+import { FormScroll, scrollProps } from "./Viewport";
 import React from "react";
 import {
   ActivityIndicator,
@@ -304,7 +304,9 @@ export function Page({
   right,
 }: React.PropsWithChildren<React.ComponentProps<typeof ScreenHeader>>) {
   return (
-    <FormScroll {...scrollProps} style={{flex:1}}
+    <FormScroll
+      {...scrollProps}
+      style={{ flex: 1 }}
       contentContainerStyle={s.page}
     >
       <ScreenHeader {...{ title, backward, right }} />
@@ -352,7 +354,8 @@ export function Sheet({
             title={title}
             right={<Circle label="Close" icon="close" onPress={close} />}
           />
-          <ScrollView {...scrollProps}
+          <ScrollView
+            {...scrollProps}
             contentContainerStyle={{ gap: 14, paddingBottom: 8 }}
           >
             {children}
