@@ -24,14 +24,14 @@ export function s3Store(Bucket, region) {
         }),
       ),
     // Keep playback stable across inbox refreshes, with one minute of headroom.
-    async url(id) {
+    async url(id, minLifetimeSeconds = 60) {
       const cached = urls.get(id);
-      if (cached && cached.until > Date.now()) return cached.url;
+      if (cached && cached.until > Date.now() + minLifetimeSeconds * 1000) return cached.url;
       const url = await getSignedUrl(s3, new GetObjectCommand(object(id)), {
         expiresIn: 300,
       });
       if (urls.size >= 2048) urls.delete(urls.keys().next().value);
-      urls.set(id, { until: Date.now() + 240000, url });
+      urls.set(id, { until: Date.now() + 300000, url });
       return url;
     },
     remove: (id) => s3.send(new DeleteObjectCommand(object(id))),
