@@ -18,3 +18,9 @@ export const scrollProps = {
  keyboardDismissMode:'on-drag',
  bounces:false,
 } as const
+
+// Android modals resize their own window when the keyboard appears.
+import {KeyboardAvoidingView as NativeAvoider,Platform} from 'react-native'
+export function ModalViewport({children}:PropsWithChildren){
+ return <NativeAvoider style={{flex:1}} behavior={Platform.OS==='ios'?'padding':undefined}>{children}</NativeAvoider>
+}
