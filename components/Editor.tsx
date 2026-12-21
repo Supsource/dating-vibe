@@ -1,3 +1,4 @@
+import { live, mutate, saveLiveProfile } from "@/store/live";
 import { Platform } from "react-native";
 import { PhotoGrid, VoiceEditor } from "./ProfileMedia";
 import { prepareMedia, discardMedia } from "./media";
@@ -50,13 +51,30 @@ export function Editor({ preferences = false }) {
         return warn(
           "Choose an age range from 18 to 100 and a distance from 1 to 500 km.",
         );
-      patch({ preferences: { min: v.min, max: v.max, distance: v.distance } });
+      const preferences = { min: v.min, max: v.max, distance: v.distance };
+      if (live) {
+        if (!(await mutate("/settings", { preferences }, "PATCH"))) return;
+      } else patch({ preferences });
     } else {
       if (!valid(v.age)) return warn("Enter an age from 18 to 100.");
       if (items.some((t) => !t.answer.trim()))
         return warn("Answer or remove empty prompts.");
       busy(true);
       try {
+        if (live) {
+          if (
+            await saveLiveProfile({
+              ...profile,
+              ...v,
+              photos: pics,
+              voice: audio,
+              answers: items,
+            })
+          )
+            back();
+          busy(false);
+          return;
+        }
         const next =
           Platform.OS === "web"
             ? pics
