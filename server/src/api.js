@@ -1,3 +1,4 @@
+import { phoneRoutes } from "./phone.js";
 import { deliver } from "./stream.js";
 import { gzipSync } from "node:zlib";
 import Fastify from "fastify";
@@ -17,7 +18,14 @@ import {
 import { saveProfile, snapshot } from "./state.js";
 import { upload } from "./media.js";
 
-export function build({ db, verify, storage, stream, origins = [] }) {
+export function build({
+  db,
+  verify,
+  storage,
+  stream,
+  phoneAuth,
+  origins = [],
+}) {
   const app = Fastify({ bodyLimit: 32768, requestTimeout: 30000 });
   app.register(cors, {
     origin: origins,
@@ -45,7 +53,11 @@ export function build({ db, verify, storage, stream, origins = [] }) {
               : "Request failed",
     });
   });
-  app.get("/health", async () => ({ ok: true }));
+  phoneRoutes(app, phoneAuth);
+  app.get("/health", async (_, reply) => {
+    reply.header("X-Giggle-Service", "giggle-api");
+    return { ok: true };
+  });
   app.register(
     async (api) => {
       api.decorateRequest("uid", null);
@@ -55,22 +67,24 @@ export function build({ db, verify, storage, stream, origins = [] }) {
         req.uid = token && (await verify(token));
         v.requireThat(req.uid, 401, "Sign in required");
       });
-      // Immutable per API version. Only text, tags and art references cross the wire.
-      let catalog;
       api.get("/catalog", async (req, res) => {
-        if (!catalog) {
-          const { rows } = await db.transaction((tx) =>
-            tx.query(
-              "select id,caption,punchline,tags,prop from giggle.memes where id>=20 order by id",
-            ),
-          );
-          const text = JSON.stringify(rows);
-          catalog = { text, gzip: gzipSync(text) };
-        }
+        const { rows } = await db.transaction((tx) =>
+          tx.query(
+            "select id,caption,tags,asset from giggle.memes where asset is not null and not removed order by id",
+          ),
+        );
+        const text = JSON.stringify(
+          await Promise.all(
+            rows.map(async ({ asset, ...row }) => ({
+              ...row,
+              image: await storage.url(asset, 240),
+            })),
+          ),
+        );
         res.type("application/json").header("Vary", "Accept-Encoding");
         if (/\bgzip\b/.test(req.headers["accept-encoding"] ?? ""))
-          return res.header("Content-Encoding", "gzip").send(catalog.gzip);
-        return res.send(catalog.text);
+          return res.header("Content-Encoding", "gzip").send(gzipSync(text));
+        return res.send(text);
       });
       const route = (method, url, run) =>
         api.route({
@@ -78,9 +92,9 @@ export function build({ db, verify, storage, stream, origins = [] }) {
           url,
           handler: async (req) => {
             const result = await db.transaction(async (tx) => {
-              if (!["/state", "/profile"].includes(url)) {
+              if (!["/state", "/profile", "/profile/draft"].includes(url)) {
                 const existing = await tx.query(
-                  "select uid from giggle.profiles where uid=$1",
+                  "select uid from giggle.profiles where uid=$1 and not (profile ? 'pending')",
                   [req.uid],
                 );
                 v.requireThat(
@@ -100,6 +114,13 @@ export function build({ db, verify, storage, stream, origins = [] }) {
           },
         });
       route("GET", "/state", (tx, uid) => snapshot(tx, uid, storage));
+      // Reserve an invisible media owner before the first photo upload.
+      route("POST", "/profile/draft", async (tx, uid) => {
+        await tx.query(
+          "insert into giggle.profiles(uid,profile,visible) values($1,$2,false) on conflict(uid) do nothing",
+          [uid, { pending: true, photos: [], voice: null }],
+        );
+      });
       route("PUT", "/profile", (tx, uid, body) =>
         saveProfile(tx, uid, v.profile.parse(body)),
       );
