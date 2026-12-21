@@ -1,0 +1,10 @@
+*
+!server/
+server/*
+!server/package*.json
+!server/src/
+!server/src/*.js
+!supabase/
+supabase/*
+!supabase/migrations/
+!supabase/migrations/*.sql
