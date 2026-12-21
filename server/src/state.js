@@ -1,0 +1,106 @@
+import { requireThat } from "./validation.js";
+export async function saveProfile(tx, uid, profile) {
+  await tx.query("select uid from giggle.profiles where uid=$1 for update", [
+    uid,
+  ]);
+  const ids = [...profile.photos, ...(profile.voice ? [profile.voice] : [])];
+  if (ids.length) {
+    const media = await tx.query(
+      "select id,kind from giggle.media where owner=$1 and id=any($2::uuid[])",
+      [uid, ids],
+    );
+    requireThat(
+      media.rows.length === ids.length &&
+        media.rows.every(
+          (m) => m.kind === (profile.voice === m.id ? "voice" : "photo"),
+        ),
+      400,
+      "Media unavailable",
+    );
+  }
+  await tx.query(
+    "insert into giggle.profiles(uid,profile) values($1,$2) on conflict(uid) do update set profile=$2",
+    [uid, profile],
+  );
+}
+export async function snapshot(tx, uid, storage) {
+  const {
+    rows: [me],
+  } = await tx.query(
+    `update giggle.profiles set seen=now() where uid=$1 returning profile,preferences,alerts,visible,activity,coalesce(queued>now()-interval '2 minutes',false) as searching`,
+    [uid],
+  );
+  if (!me) return { profile: null };
+  const hydrate = async (p) => ({
+    ...p,
+    photos: await Promise.all(p.photos.map((id) => storage.url(id))),
+    voice: p.voice ? await storage.url(p.voice) : "",
+  });
+  const { rows: history } = await tx.query(
+    'select meme as id,liked as "like" from giggle.reactions where uid=$1 order by seq',
+    [uid],
+  );
+  const { rows: rooms } = await tx.query(
+    `
+ select r.id,r.blind,r.ended,r.reveal_a and r.reveal_b as revealed,
+ case when r.a=$1 then r.reveal_a else r.reveal_b end as requested,
+ p.profile,p.activity and p.seen>now()-interval '45 seconds' as online,
+ mine.blocked,mine.report,
+ array(select meme from giggle.reactions where uid=p.uid and liked) as likes
+ from giggle.rooms r join giggle.profiles p on p.uid=case when r.a=$1 then r.b else r.a end
+ left join giggle.safety mine on mine.room=r.id and mine.actor=$1
+ where $1 in(r.a,r.b) and (mine.blocked or (not r.ended and not exists(select from giggle.safety where room=r.id and blocked)))
+ order by r.id desc`,
+    [uid],
+  );
+  const result = {
+    ...me,
+    profile: await hydrate(me.profile),
+    media: { photos: me.profile.photos, voice: me.profile.voice },
+    history,
+    rooms: [],
+    blocked: [],
+    reports: {},
+  };
+  const myLikes = history.filter((h) => h.like).map((h) => h.id);
+  for (const r of rooms) {
+    if (r.report) result.reports[r.id] = r.report;
+    if (r.blocked) {
+      result.blocked.push(r.id);
+      continue;
+    }
+    const hidden = r.blind && !r.revealed;
+    const common = myLikes.filter((i) => r.likes.includes(i));
+    const score = Math.round(
+      (100 * common.length) /
+        Math.max(1, new Set([...myLikes, ...r.likes]).size),
+    );
+    const { rows: messages } = await tx.query(
+      `select id,sender=$1 as mine,body as text,meme,reply,sent,seen from giggle.messages where room=$2 order by id desc limit 100`,
+      [uid, r.id],
+    );
+    for (const m of messages) {
+      if (m.meme === null) delete m.meme;
+      if (!m.reply) delete m.reply;
+      else if (m.reply.kind === "photo") {
+        // Do not keep disclosing a photo after its owner removes it.
+        const index = (m.mine ? r.profile : me.profile).photos.indexOf(
+          m.reply.asset,
+        );
+        m.reply = index < 0 ? undefined : { kind: "photo", index };
+      }
+    }
+    result.rooms.push({
+      id: r.id,
+      blind: r.blind,
+      revealed: r.revealed,
+      requested: r.requested,
+      common,
+      score,
+      online: !hidden && me.activity && r.online,
+      profile: hidden ? null : await hydrate(r.profile),
+      messages: messages.reverse(),
+    });
+  }
+  return result;
+}
