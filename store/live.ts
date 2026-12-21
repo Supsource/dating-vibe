@@ -94,11 +94,30 @@ function fail(error: unknown) {
     error: error instanceof Error ? error.message : "Connection failed",
   });
 }
+let catalogLoaded = false;
+async function loadCatalog() {
+  if (sandbox || catalogLoaded) return;
+  const rows: typeof memes = await request("/catalog");
+  if (
+    rows.length !== 10000 ||
+    rows.some(
+      (row, i) =>
+        row.id !== i + 20 || !row.punchline || !row.prop || !row.tags?.length,
+    )
+  )
+    throw Error("Invalid catalog");
+  for (const row of rows) memes[row.id] = row;
+  catalogLoaded = true;
+}
 export async function refresh() {
   const version = ++serial,
     session = epoch;
   try {
     const state: Snapshot = await request("/state");
+    if (state.profile)
+      await loadCatalog().catch(() =>
+        console.warn("Using bundled Giggle catalog"),
+      );
     if (session !== epoch || version <= applied) return;
     applied = version;
     if (!state.profile) {
