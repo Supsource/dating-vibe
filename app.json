@@ -3,8 +3,28 @@
     "name": "Giggle",
     "slug": "giggle",
     "scheme": "giggle",
-    "plugins": ["expo-router"],
-    "web": { "bundler": "metro" },
-    "ios": { "supportsTablet": true }
+    "plugins": [
+      "expo-router",
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "Record a voice introduction for your Giggle profile.",
+          "enableBackgroundPlayback": false
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Choose photos for your Giggle profile.",
+          "cameraPermission": false
+        }
+      ]
+    ],
+    "web": {
+      "bundler": "metro"
+    },
+    "ios": {
+      "supportsTablet": true
+    }
   }
 }
