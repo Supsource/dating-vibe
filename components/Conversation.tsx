@@ -1,3 +1,5 @@
+import { useRoomStream } from "@/store/stream";
+import { Attachments, MessageActions, Quote, MediaBubble } from "./ChatExtras";
 import { live, mutate } from "@/store/live";
 import { KeyboardFrame, scrollProps } from "./Viewport";
 import { MatchProfile, ReplyPreview } from "./MatchProfile";
@@ -19,7 +21,7 @@ import {
   UserAvatar,
   back,
 } from "./ui";
-import { useApp, patch, send, liked, useTyping } from "@/store";
+import { compatibility, useApp, patch, send, liked, useTyping } from "@/store";
 import { useIsFocused } from "expo-router";
 import { Message, people, prompts } from "@/data";
 import { MemeCard } from "./Meme";
@@ -53,7 +55,17 @@ export function MemePicker({ select }: { select: (id: number) => void }) {
     <EmptyState text="Like memes in your feed to see them here." />
   );
 }
-function ChatBubble({ m, id }: { m: Message; id: number }) {
+function ChatBubble({
+  m,
+  id,
+  index,
+  respond,
+}: {
+  m: Message;
+  id: number;
+  index: number;
+  respond: (m: Message) => void;
+}) {
   const reduce = useReducedMotion();
   return (
     <Animated.View
@@ -64,8 +76,11 @@ function ChatBubble({ m, id }: { m: Message; id: number }) {
         gap: 5,
       }}
     >
+      {m.quote && <Quote quote={m.quote} id={id} />}
       {m.reply && <ReplyPreview id={id} reply={m.reply} own={!m.mine} />}
-      {m.meme !== undefined ? (
+      {m.attachment ? (
+        <MediaBubble m={m} />
+      ) : m.meme !== undefined ? (
         <View
           style={{
             width: 214,
@@ -88,21 +103,33 @@ function ChatBubble({ m, id }: { m: Message; id: number }) {
           <T color={m.mine ? "white" : c.ink}>{m.text}</T>
         </View>
       )}
-      <T
-        color={c.grey}
-        size={12}
-        style={{ alignSelf: m.mine ? "flex-end" : "flex-start" }}
+      <View
+        style={[
+          s.row,
+          { gap: 8, alignSelf: m.mine ? "flex-end" : "flex-start" },
+        ]}
       >
-        {m.time}
-      </T>
+        <MessageActions {...{ id, m, index, respond }} />
+        <T
+          color={c.grey}
+          size={12}
+          style={{ alignSelf: m.mine ? "flex-end" : "flex-start" }}
+        >
+          {m.time}
+        </T>
+      </View>
     </Animated.View>
   );
 }
 function MessageInput({
   id,
   draft,
+  quote,
+  clear,
   set,
 }: {
+  quote?: Message;
+  clear: () => void;
   id: number;
   draft: string;
   set: (text: string) => void;
@@ -112,16 +139,26 @@ function MessageInput({
   async function submit() {
     if (!draft.trim() || sending) return;
     setSending(true);
-    if (await send(id, draft.trim())) set("");
+    if (await send(id, draft.trim(), undefined, undefined, quote)) {
+      set("");
+      clear();
+    }
     setSending(false);
   }
   return (
     <>
-      <View style={[s.row, { gap: 6, paddingVertical: 10 }]}>
-        <Circle
-          icon="images-outline"
-          label="Share meme"
-          onPress={() => open("Liked memes")}
+      {quote && (
+        <View style={s.row}>
+          <View style={{ flex: 1 }}>
+            <Quote quote={quote} id={id} />
+          </View>
+          <Circle icon="close" label="Cancel reply" onPress={clear} />
+        </View>
+      )}
+      <View style={[s.row, { gap: 5, paddingVertical: 10 }]}>
+        <Attachments
+          {...{ id, quote, clear }}
+          memes={() => open("Liked memes")}
         />
         <Circle
           icon="happy-outline"
@@ -181,7 +218,11 @@ function MessageInput({
           ) : (
             <MemePicker
               select={(n) => {
-                send(id, "Shared a meme", n);
+                void send(id, "Shared a meme", n, undefined, quote).then(
+                  (ok) => {
+                    if (ok) clear();
+                  },
+                );
                 open("");
               }}
             />
@@ -205,7 +246,7 @@ export function Conversation({
   onExit?: () => void;
 }) {
   const { threads, unread, blocked, activity } = useApp(),
-    typing = useTyping((s) => s[id]),
+    mockTyping = useTyping((s) => s[id]),
     ref = useRef<FlatList<Message>>(null);
   const nearEnd = useRef(true);
   const [compact, resize] = useState(false);
@@ -213,8 +254,20 @@ export function Conversation({
     if (nearEnd.current) ref.current?.scrollToEnd({ animated: false });
   }
   const [profile, show] = useState(false);
+  const [quote, respond] = useState<Message>();
+  useEffect(() => {
+    respond(undefined);
+    setDraft("");
+  }, [id]);
   const [draft, setDraft] = useState("");
   const focused = useIsFocused();
+  const stream = useRoomStream(
+    id,
+    focused &&
+      !blocked.includes(id) &&
+      (useApp.getState().matches.includes(id) || useApp.getState().date === id),
+  );
+  const typing = live ? stream.typing : mockTyping;
   useEffect(() => {
     if (focused && unread.includes(id)) {
       if (live) void mutate("/rooms/" + id + "/read", {});
@@ -275,9 +328,9 @@ export function Conversation({
               <T size={13} color={c.grey}>
                 {typing
                   ? "Typing…"
-                  : activity && people[id].online
-                    ? "Online"
-                    : people[id].score + "% humour match"}
+                  : (activity && people[id].online ? "Online · " : "") +
+                    compatibility(id).score +
+                    "% humour match"}
               </T>
             </View>
           </Button>
@@ -301,8 +354,10 @@ export function Conversation({
         ref={ref}
         style={{ flex: 1 }}
         data={threads[id] ?? []}
-        keyExtractor={(_, index) => String(index)}
-        renderItem={({ item }) => <ChatBubble id={id} m={item} />}
+        keyExtractor={(m, index) => id + "-" + (m.id ?? index)}
+        renderItem={({ item, index }) => (
+          <ChatBubble {...{ id, index, respond }} m={item} />
+        )}
         contentContainerStyle={{ gap: 14, paddingVertical: 12 }}
         ListHeaderComponent={
           compact && actions ? <View>{actions}</View> : undefined
@@ -335,7 +390,11 @@ export function Conversation({
             {prompts.map((q) => (
               <Button
                 key={q}
-                onPress={() => send(id, q)}
+                onPress={() =>
+                  void send(id, q, undefined, undefined, quote).then((ok) => {
+                    if (ok) respond(undefined);
+                  })
+                }
                 style={{
                   backgroundColor: "#ffedf2",
                   padding: 11,
@@ -348,7 +407,17 @@ export function Conversation({
           </ScrollView>
         </View>
       )}
-      <MessageInput id={id} draft={draft} set={setDraft} />
+      <MessageInput
+        key={id}
+        quote={quote}
+        clear={() => respond(undefined)}
+        id={id}
+        draft={draft}
+        set={(text) => {
+          setDraft(text);
+          stream.notify(text);
+        }}
+      />
     </KeyboardFrame>
   );
 }
