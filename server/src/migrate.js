@@ -1,4 +1,4 @@
-import { migration, postgres } from "./db.js";
+import { catalogMigration, migration, postgres } from "./db.js";
 const db = postgres(process.env.DATABASE_URL);
 try {
   const sql = await migration();
@@ -8,6 +8,11 @@ try {
       "select to_regclass('giggle.profiles') as installed",
     );
     if (!rows[0].installed) await tx.query(sql);
+    else if (
+      !(await tx.query("select to_regclass('giggle.memes') as installed"))
+        .rows[0].installed
+    )
+      await tx.query(await catalogMigration());
   });
   console.log("Giggle schema ready");
 } finally {
