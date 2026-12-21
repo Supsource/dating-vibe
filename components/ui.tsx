@@ -16,7 +16,7 @@ import I from "@expo/vector-icons/Ionicons";
 import { router } from "expo-router";
 import { people } from "@/data";
 import { live } from "@/store/live";
-import { shared, useApp } from "@/store";
+import { compatibility, useApp } from "@/store";
 import Animated, {
   FadeInDown,
   useReducedMotion,
@@ -248,21 +248,25 @@ export function HumourTag({ tag }: { tag: string }) {
   );
 }
 export function CompatibilityIndicator({ id }: { id: number }) {
+  useApp((s) => s.history);
+  const { score, tags } = compatibility(id);
   return (
     <View style={[s.center, { gap: 10 }]}>
       <T b color="#d02355" size={19}>
-        {people[id].score}% humour match
+        {score}% humour match
       </T>
-      <View
-        style={[
-          s.row,
-          { backgroundColor: c.soft, padding: 6, borderRadius: 25 },
-        ]}
-      >
-        {shared(id).map((tag) => (
-          <HumourTag key={tag} tag={tag} />
-        ))}
-      </View>
+      {!!tags.length && (
+        <View
+          style={[
+            s.row,
+            { backgroundColor: c.soft, padding: 6, borderRadius: 25 },
+          ]}
+        >
+          {tags.map((tag) => (
+            <HumourTag key={tag} tag={tag} />
+          ))}
+        </View>
+      )}
     </View>
   );
 }
