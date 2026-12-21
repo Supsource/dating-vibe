@@ -15,6 +15,7 @@ import { Image } from "expo-image";
 import I from "@expo/vector-icons/Ionicons";
 import { router } from "expo-router";
 import { people } from "@/data";
+import { live } from "@/store/live";
 import { shared, useApp } from "@/store";
 import Animated, {
   FadeInDown,
@@ -198,7 +199,11 @@ export function UserAvatar({
     <View>
       <Image
         source={
-          id === 0 && cover && cover !== "default" ? cover : people[id].photo
+          id === 0 && live
+            ? (cover ?? null)
+            : id === 0 && cover && cover !== "default"
+              ? cover
+              : people[id].photo
         }
         blurRadius={hidden ? 55 : 0}
         style={{
