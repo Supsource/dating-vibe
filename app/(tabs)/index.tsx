@@ -1,3 +1,4 @@
+import { live, mutate } from "@/store/live";
 import { scrollProps } from "@/components/Viewport";
 import { scheduleOnRN } from "react-native-worklets";
 import {
@@ -77,7 +78,21 @@ function SwipeableCardStack({
     busy = useSharedValue(false),
     reduce = useReducedMotion(),
     screen = useWindowDimensions().width;
-  const commit = (dir: number) => {
+  const commit = async (dir: number) => {
+    if (live) {
+      const result = await mutate("/reactions", {
+        meme: ids[0],
+        like: dir > 0,
+      });
+      if (result?.room && useApp.getState().matches.includes(result.room))
+        onMatch(result.room);
+      if (!useApp.getState().history.some((h) => h.id === ids[0])) {
+        busy.value = false;
+        x.value = 0;
+        y.value = 0;
+      }
+      return;
+    }
     const match = swipe(ids[0], dir > 0);
     if (match) onMatch(match);
     if (Platform.OS !== "web") void Haptics.selectionAsync().catch(() => {});
