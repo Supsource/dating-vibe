@@ -7,6 +7,7 @@ const base = process.env.EXPO_PUBLIC_API_URL?.replace(/\/$/, "");
 export const live = !!base;
 export const sandbox = live && process.env.EXPO_PUBLIC_SANDBOX === "true";
 export const connection = create(() => ({
+  feedKey: "offline",
   ready: false,
   setup: false,
   error: "",
@@ -20,6 +21,7 @@ type Room = {
   blind: boolean;
   revealed: boolean;
   requested: boolean;
+  tags?: string[];
   common: number[];
   score: number;
   online: boolean;
@@ -47,8 +49,13 @@ let epoch = 0,
   serial = 0,
   applied = 0;
 const mediaIds = new Map<string, string>();
-export function connect(token: () => Promise<string>, set: typeof apply) {
+export function connect(
+  feedKey: string,
+  token: () => Promise<string>,
+  set: typeof apply,
+) {
   epoch++;
+  connection.setState({ feedKey });
   getToken = token;
   apply = set;
   return refresh();
@@ -60,6 +67,7 @@ export function disconnect() {
   for (const id of Object.keys(liveProfiles)) delete liveProfiles[+id];
   people.length = 12;
   connection.setState({
+    feedKey: "offline",
     ready: false,
     setup: false,
     error: "",
@@ -67,7 +75,7 @@ export function disconnect() {
     searching: false,
   });
 }
-async function request(path: string, method = "GET", data?: unknown) {
+export async function request(path: string, method = "GET", data?: unknown) {
   const token = await getToken?.();
   if (!token) throw Error("Please sign in again.");
   const file = data instanceof ArrayBuffer;
@@ -143,9 +151,9 @@ export async function refresh() {
       };
     for (const room of state.rooms) {
       const { id, common, score, online, profile: p } = room;
-      const favourites = [
-        ...new Set(common.flatMap((i) => memes[i].tags)),
-      ].slice(0, 2);
+      const favourites =
+        room.tags ??
+        [...new Set(common.flatMap((i) => memes[i].tags))].slice(0, 2);
       people[id] = {
         id,
         name: p?.name ?? "Secret Toast",
@@ -229,7 +237,7 @@ export async function mutate(path: string, body?: unknown, method = "POST") {
     if (session === epoch) fail(e);
   }
 }
-async function media(uri: string, kind: "photo" | "voice") {
+export async function media(uri: string, kind: "photo" | "voice") {
   if (mediaIds.has(uri)) return mediaIds.get(uri)!;
   if (/^https?:/i.test(uri))
     throw Error("Reopen the profile editor and try again.");
