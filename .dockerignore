@@ -12,3 +12,4 @@ supabase/*
 !utils/
 utils/*
 !utils/compatibility.ts
+!utils/onboarding.ts
