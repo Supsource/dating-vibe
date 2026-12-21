@@ -11,7 +11,7 @@ const prompt = z.strictObject({
   question: short.min(1),
   answer: z.string().trim().min(1).max(180),
 });
-const meme = z.int().min(0).max(19);
+const meme = z.int().min(0).max(10019);
 export const profile = z.strictObject({
   name: short.min(1),
   age,
