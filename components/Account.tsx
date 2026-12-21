@@ -63,6 +63,7 @@ export function Account({ children }: PropsWithChildren) {
         });
         return;
       }
+      let feedKey = identity;
       if (!sandbox) {
         if (!auth) throw Error("Supabase configuration missing.");
         const credentials = { email: email.trim(), password };
@@ -93,8 +94,10 @@ export function Account({ children }: PropsWithChildren) {
           );
           return;
         }
+        feedKey = data.session.user.id;
       }
       await connect(
+        feedKey,
         async () =>
           sandbox
             ? identity
