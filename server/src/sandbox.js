@@ -3,7 +3,7 @@ import { migration } from "./db.js";
 import { build } from "./api.js";
 
 // Test identities are isolated from the hosted entrypoint.
-export async function sandbox() {
+export async function sandbox(stream) {
   const db = new PGlite();
   const users = new Map(
     ["alice", "bob", "carol"].map((name, i) => [
@@ -39,6 +39,7 @@ export async function sandbox() {
   const assets = new Map();
   const app = build({
     db,
+    stream,
     verify: (token) => users.get(token),
     origins: [
       "http://localhost:8111",
