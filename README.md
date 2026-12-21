@@ -1,6 +1,12 @@
 # Giggle
 
-An Expo SDK 58 dating prototype for Android, iOS and web. All profiles, compatibility scores, conversations and replies are fictional. The app works with bundled images and local data. It has no server, account system or runtime API integrations.
+A dating app for Android, iOS and web built with Expo SDK 58. The default demo works offline. The optional Node API connects real accounts using Supabase Auth, Postgres and private AWS S3 media.
+
+See [backend setup and API reference](server/README.md) to test multiple accounts locally or configure cloud services.
+
+## Connected development
+
+This workspace is linked to Giggle in the Melodex Supabase organization (Mumbai). The ignored local environment files select the live project. Run `npm --prefix server start` and `npx expo start --web --port 8081` in separate terminals. The Node API listens on the development machine at 127.0.0.1:4001. The in-memory sandbox uses a different port. Physical phones need a reachable HTTPS API URL. A fresh clone without environment files uses the offline demo.
 
 ## Run locally
 
@@ -15,7 +21,7 @@ Press **i** for an iOS simulator or **a** for an Android emulator with the corre
 
 For web, run `npx expo start --web`. The desktop navigation moves to the top and Chats opens a split inbox.
 
-## Try the flows
+## Try the offline demo flows
 
 - Drag a card past 23% of its width or use the cross and heart. The middle button undoes the most recent reaction. Open the sliders to filter by category.
 - Every second like can trigger a match while candidates remain. The app ranks eligible profiles by tag overlap. Undo keeps matches with existing conversations.
