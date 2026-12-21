@@ -1,4 +1,3 @@
-import deck from "./deck.json";
 import { examples } from "./profile";
 const photos = [
   require("../assets/images/0.jpg"),
@@ -13,28 +12,6 @@ const photos = [
   require("../assets/images/9.jpg"),
   require("../assets/images/10.jpg"),
   require("../assets/images/11.jpg"),
-];
-const pics = [
-  require("../assets/memes/0.jpg"),
-  require("../assets/memes/1.jpg"),
-  require("../assets/memes/2.jpg"),
-  require("../assets/memes/3.jpg"),
-  require("../assets/memes/4.jpg"),
-  require("../assets/memes/5.jpg"),
-  require("../assets/memes/6.jpg"),
-  require("../assets/memes/7.jpg"),
-  require("../assets/memes/8.jpg"),
-  require("../assets/memes/9.jpg"),
-  require("../assets/memes/10.jpg"),
-  require("../assets/memes/11.jpg"),
-  require("../assets/memes/12.jpg"),
-  require("../assets/memes/13.jpg"),
-  require("../assets/memes/14.jpg"),
-  require("../assets/memes/15.jpg"),
-  require("../assets/memes/16.jpg"),
-  require("../assets/memes/17.jpg"),
-  require("../assets/memes/18.jpg"),
-  require("../assets/memes/19.jpg"),
 ];
 export const people = [
   "Alex",
@@ -72,70 +49,20 @@ export const people = [
     "Travel, dogs",
   ][id % 4],
 }));
-type Card = {
+export type Card = {
   id: number;
   caption: string;
   tags: string[];
-  image?: number;
-  punchline?: string;
-  prop?: string;
+  image: string;
 };
-export const memes: Card[] = [
-  [
-    "Me acting mysterious after oversharing my entire life story",
-    "Relatable",
-    "Dating",
-  ],
-  ["“We should hang out sometime”\n“Okay, when?”", "Dating", "Sarcasm"],
-  ["Mum said it’s my turn on the dating apps", "Absurd", "Dating"],
-  [
-    "When the waiter says enjoy your meal and I say you too",
-    "Relatable",
-    "Cringe",
-  ],
-  ["My face when the group chat finally picks a date", "Relatable", "Friends"],
-  [
-    "POV you just called me a good boy in front of my colleagues",
-    "Sarcasm",
-    "Work",
-  ],
-  ["Me looking up the menu three days before the date", "Dating", "Food"],
-  ["My social battery after saying hello", "Relatable", "Introvert"],
-  ["I heard you were looking for someone who listens", "Wholesome", "Dating"],
-  [
-    "When they send a second meme before you reply to the first",
-    "Wholesome",
-    "Friends",
-  ],
-  ["Me opening the front camera to scan a QR code", "Relatable", "Tech"],
-  ["Halfway downstairs and I forgot why", "Brainrot", "Relatable"],
-  ["Me running from the consequences of “it’ll be funny”", "Absurd", "Chaos"],
-  [
-    "One sad song and suddenly I’m the lead in a music video",
-    "Relatable",
-    "Music",
-  ],
-  ["My weekend plans are fully booked", "Sarcasm", "Introvert"],
-  ["One more roti won’t hurt, she said", "Desi", "Food"],
-  ["When they say they’re too full for fries", "Food", "Dating"],
-  ["Free therapy with every kitchen visit", "Wholesome", "Pets"],
-  ["Me recovering from a very demanding nap", "Sarcasm", "Pets"],
-  ["My alarm and I are in a toxic relationship", "Relatable", "Chaos"],
-].map(([caption, ...tags], id) => ({ id, caption, tags, image: pics[id] }));
-// Keep IDs stable for saved likes, matches and chat attachments.
-for (let n = 0; n < 10000; n++) {
-  const r = Math.floor(n / 20),
-    idx = ((n % 20) * 7 + r * 3) % 20;
-  const theme = deck[idx];
-  memes.push({
-    id: n + 20,
-    caption: theme.first[(r + idx * 3) % 20],
-    punchline: theme.last[(r + Math.floor(r / 100) + idx * 11) % 25],
-    prop: [...theme.icons][(r + idx) % 7],
-    tags: theme.tags,
-  });
+export let catalog: Card[] = [];
+export let memes: Record<number, Card> = {};
+export let filters = ["All"];
+export function installCatalog(rows: Card[]) {
+  catalog = rows;
+  memes = Object.fromEntries(rows.map((m) => [m.id, m]));
+  filters = ["All", ...new Set(rows.flatMap((m) => m.tags))];
 }
-export const filters = ["All", ...new Set(memes.flatMap((m) => m.tags))];
 export type Message = {
   id?: number;
   attachment?: string;
@@ -190,6 +117,7 @@ export const prompts = [
   "Your biggest green flag?",
 ];
 export const initial = {
+  categories: [] as string[],
   photos: ["default"],
   voice: "",
   answers: [examples[0], examples[1]],
