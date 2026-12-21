@@ -27,3 +27,4 @@ export function KeyboardFrame({style,...props}:ViewProps){
 }
 export const FormScroll=ScrollView
 export const scrollProps={keyboardShouldPersistTaps:'handled'} as const
+export const ModalViewport=AppViewport
