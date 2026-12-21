@@ -21,7 +21,7 @@ try {
       if (!user) return;
       const used = [...user.profile.photos, user.profile.voice].filter(Boolean);
       const { rows: stale } = await tx.query(
-        "select id from giggle.media where owner=$1 and created<now()-interval '1 day' and not(id=any($2::uuid[]))",
+        "select id from giggle.media where owner=$1 and created<now()-interval '1 day' and not exists(select from giggle.messages where attachment=giggle.media.id) and not(id=any($2::uuid[]))",
         [owner, used],
       );
       for (const { id } of stale) {
