@@ -8,3 +8,7 @@ server/*
 supabase/*
 !supabase/migrations/
 !supabase/migrations/*.sql
+
+!utils/
+utils/*
+!utils/compatibility.ts
