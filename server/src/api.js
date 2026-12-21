@@ -1,3 +1,4 @@
+import { gzipSync } from "node:zlib";
 import Fastify from "fastify";
 import cors from "@fastify/cors";
 import rateLimit from "@fastify/rate-limit";
@@ -31,19 +32,17 @@ export function build({ db, verify, storage, origins = [] }) {
     const status =
       e.http || (e instanceof ZodError ? 400 : e.statusCode || 500);
     if (status >= 500) console.error("API failure", req.id, e.code || e.name);
-    res
-      .code(status)
-      .send({
-        error: e.http
-          ? e.message
-          : status === 400
-            ? "Check your input"
-            : status === 429
-              ? "Try again later"
-              : status === 413
-                ? "File too large"
-                : "Request failed",
-      });
+    res.code(status).send({
+      error: e.http
+        ? e.message
+        : status === 400
+          ? "Check your input"
+          : status === 429
+            ? "Try again later"
+            : status === 413
+              ? "File too large"
+              : "Request failed",
+    });
   });
   app.get("/health", async () => ({ ok: true }));
   app.register(
@@ -54,6 +53,23 @@ export function build({ db, verify, storage, origins = [] }) {
         const token = req.headers.authorization?.match(/^Bearer (\S+)$/i)?.[1];
         req.uid = token && (await verify(token));
         v.requireThat(req.uid, 401, "Sign in required");
+      });
+      // Immutable per API version. Only text, tags and art references cross the wire.
+      let catalog;
+      api.get("/catalog", async (req, res) => {
+        if (!catalog) {
+          const { rows } = await db.transaction((tx) =>
+            tx.query(
+              "select id,caption,punchline,tags,prop from giggle.memes where id>=20 order by id",
+            ),
+          );
+          const text = JSON.stringify(rows);
+          catalog = { text, gzip: gzipSync(text) };
+        }
+        res.type("application/json").header("Vary", "Accept-Encoding");
+        if (/\bgzip\b/.test(req.headers["accept-encoding"] ?? ""))
+          return res.header("Content-Encoding", "gzip").send(catalog.gzip);
+        return res.send(catalog.text);
       });
       const route = (method, url, run) =>
         api.route({
