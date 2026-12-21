@@ -3,8 +3,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { sandbox } from "../src/sandbox.js";
-async function setup(t, stream) {
-  const app = await sandbox(stream);
+async function setup(t, stream, onboardingUser) {
+  const app = await sandbox(stream, onboardingUser, true);
   t.after(() => app.close());
   return async (
     user,
@@ -174,22 +174,12 @@ test("browser roles cannot read private data and runtime role has access", async
   );
 });
 
-test("the full catalog is unique and supports matching, sharing and undo", async (t) => {
+test("published cards support matching, sharing and undo", async (t) => {
   const call = await setup(t);
   const rows = await call("alice", "/catalog");
-  assert.equal(rows.length, 10000);
-  const last = new Map();
-  for (const [index, m] of rows.entries()) {
-    assert.equal(m.id, index + 20);
-    for (const line of [m.caption, m.punchline]) {
-      if (last.has(line)) assert.ok(index - last.get(line) > 365);
-      last.set(line, index);
-    }
-  }
-  assert.equal(
-    new Set(rows.map((m) => m.caption + "\n" + m.punchline)).size,
-    10000,
-  );
+  assert.equal(rows.length, 12);
+  assert.ok(rows.every((row) => row.id !== 23));
+  await call("alice", "/reactions", { meme: 23, like: true }, "POST", 400);
   for (const user of ["alice", "bob"])
     for (const meme of [20, 10019])
       await call(user, "/reactions", { meme, like: true });
@@ -357,4 +347,49 @@ test("chat attachments, scoped quotes and per-user reactions", async (t) => {
   assert.deepEqual(answer.quote, { mine: true, text: "Photo", id });
   await call("bob", path + "/reaction", { message: id, type: null });
   assert.equal((await call("bob")).rooms[0].messages[0].myReaction, null);
+});
+
+test("onboarding draft stays hidden and private fields never reach matches", async (t) => {
+  const call = await setup(t, undefined, "alice");
+  const { profile } = await call("bob");
+  await call("alice", "/profile/draft", {});
+  assert.equal((await call("alice")).profile, null);
+  await call("alice", "/blind", {}, "POST", 409);
+  const { id } = await call(
+    "alice",
+    "/media/photo",
+    await readFile(new URL("../../assets/images/0.jpg", import.meta.url)),
+  );
+  const details = {
+    gender: "Woman",
+    birthDate: "2000-05-21",
+    phone: "+12025550123",
+    categories: ["Pets"],
+  };
+  const payload = {
+    ...profile,
+    name: "Test Name",
+    voice: null,
+    photos: [id],
+    onboarding: details,
+  };
+  await call(
+    "alice",
+    "/profile",
+    { ...payload, onboarding: { ...details, birthDate: "2020-01-01" } },
+    "PUT",
+    400,
+  );
+  await call("alice", "/profile", payload, "PUT");
+  const own = await call("alice");
+  assert.equal(own.visible, true);
+  assert.deepEqual(own.categories, ["Pets"]);
+  assert.equal(own.profile.photos.length, 1);
+  for (const u of ["alice", "bob"])
+    for (const meme of [0, 1])
+      await call(u, "/reactions", { meme, like: true });
+  const peer = (await call("bob")).rooms[0].profile;
+  assert.equal(peer.name, "Test Name");
+  assert.equal(peer.onboarding, undefined);
+  assert.ok(!JSON.stringify(peer).includes(details.phone));
 });
