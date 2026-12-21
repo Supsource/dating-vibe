@@ -1,3 +1,4 @@
+import {scrollProps} from "@/components/Viewport"
 import { useState, useEffect } from "react";
 import { View, ScrollView, ActivityIndicator } from "react-native";
 import Animated, { ZoomIn, useReducedMotion } from "react-native-reanimated";
@@ -123,7 +124,7 @@ export default function Blind() {
       />
     );
   return (
-    <ScrollView
+    <ScrollView {...scrollProps} style={{flex:1}}
       contentContainerStyle={[
         s.page,
         { flexGrow: 1, justifyContent: "center", maxWidth: 470, gap: 22 },
