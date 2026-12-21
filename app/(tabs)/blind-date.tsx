@@ -1,3 +1,4 @@
+import { live, mutate, connection } from "@/store/live";
 import { scrollProps } from "@/components/Viewport";
 import { useState, useEffect } from "react";
 import { View, ScrollView, ActivityIndicator } from "react-native";
@@ -54,7 +55,22 @@ function BlindDateCard({ id, reveal }: { id: number; reveal: boolean }) {
 export default function Blind() {
   const { date: id, revealed, blocked, matches, visible } = useApp();
   const [stage, set] = useState<Stage>(id ? "chat" : "intro");
+  const { searching, requested } = connection();
+  useEffect(() => {
+    if (!live) return;
+    if (!id) {
+      set(searching ? "search" : "intro");
+      return;
+    }
+    if (revealed) set("reveal");
+    else if (requested) set("waiting");
+    else set("match");
+  }, [id, searching, requested, revealed]);
   function end() {
+    if (live) {
+      void mutate("/rooms/" + id, undefined, "DELETE");
+      return;
+    }
     const threads = { ...useApp.getState().threads };
     delete threads[id];
     useTyping.setState({ [id]: false });
@@ -68,6 +84,7 @@ export default function Blind() {
     set("intro");
   }
   useEffect(() => {
+    if (live) return;
     if (stage === "search" || stage === "waiting") {
       const timer = setTimeout(() => {
         const state = useApp.getState();
@@ -115,7 +132,11 @@ export default function Blind() {
                       ? "Waiting for consent…"
                       : "Request Profile Reveal"
                 }
-                onPress={() => set(revealed ? "reveal" : "waiting")}
+                onPress={() =>
+                  live && !revealed
+                    ? void mutate("/rooms/" + id + "/reveal")
+                    : set(revealed ? "reveal" : "waiting")
+                }
               />
             </View>
             <PrimaryButton light title="End date" onPress={end} />
@@ -164,7 +185,7 @@ export default function Blind() {
           </T>
           <PrimaryButton
             title="Find My Blind Date"
-            onPress={() => set("search")}
+            onPress={() => (live ? void mutate("/blind") : set("search"))}
           />
         </>
       ) : stage === "search" ? (
@@ -173,7 +194,13 @@ export default function Blind() {
           <T b center size={25}>
             Comparing senses of humour…
           </T>
-          <PrimaryButton light title="Cancel" onPress={() => set("intro")} />
+          <PrimaryButton
+            light
+            title="Cancel"
+            onPress={() =>
+              live ? void mutate("/blind", undefined, "DELETE") : set("intro")
+            }
+          />
         </>
       ) : stage === "empty" ? (
         <>
@@ -195,7 +222,7 @@ export default function Blind() {
           <PrimaryButton
             title={revealed ? "Continue chatting" : "Start Conversation"}
             onPress={() => {
-              if (revealed && !matches.includes(id))
+              if (!live && revealed && !matches.includes(id))
                 patch({ matches: [id, ...matches] });
               set("chat");
             }}
