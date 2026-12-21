@@ -59,3 +59,5 @@
 - [matches/21.jpg](https://images.unsplash.com/photo-1537151625747-768eb6cf92b2)
 
 The eleven fictional voice introductions are synthetic speech made locally with macOS say. They are unrelated to the people pictured.
+
+Reaction art in reactions/ is Microsoft Fluent Emoji (https://github.com/microsoft/fluentui-emoji) distributed as WebP by LobeHub (https://github.com/lobehub/fluent-emoji, @lobehub/fluent-emoji-3d 1.1.0). Both MIT notices are included alongside the images.
