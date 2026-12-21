@@ -6,7 +6,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { Image } from "expo-image";
 import { useReducedMotion } from "react-native-reanimated";
 import I from "@expo/vector-icons/Ionicons";
-import { useApp, send } from "@/store";
+import { compatibility, useApp, send } from "@/store";
 import { matchProfile, ProfileReply } from "@/data/matches";
 import { c, s, T, Button, Circle, PrimaryButton } from "./ui";
 import { VoicePlayer } from "./ProfileMedia";
@@ -77,6 +77,7 @@ export function MatchProfile({
   const [reply, select] = useState<ProfileReply>(),
     [text, set] = useState("");
   const reduce = useReducedMotion();
+  useApp((s) => s.history);
   if (!allowed) return null;
   const person = matchProfile(id);
   function finish() {
@@ -173,7 +174,7 @@ export function MatchProfile({
                       : person.location + " · " + person.distance + " km"}
                   </T>
                   <T b color="#b52250" size={14}>
-                    {person.score}% match
+                    {compatibility(id).score}% humour match
                   </T>
                 </View>
                 <T size={19}>{person.bio}</T>
