@@ -1,3 +1,4 @@
+import { live } from "@/store/live";
 import { ModalViewport, scrollProps } from "./Viewport";
 import { useState, useRef } from "react";
 import { Modal, View, ScrollView, TextInput } from "react-native";
@@ -14,11 +15,14 @@ import { PromptCard } from "./ProfilePrompts";
 export function ReplyPreview({
   id,
   reply,
+  own = false,
 }: {
+  own?: boolean;
   id: number;
   reply: ProfileReply;
 }) {
   const person = matchProfile(id);
+  const myPhotos = useApp((s) => s.photos);
   return (
     <View
       style={[
@@ -34,12 +38,12 @@ export function ReplyPreview({
       {reply.kind === "photo" && (
         <Image
           style={{ width: 76, height: 82, borderRadius: 12 }}
-          source={person.photos[reply.index]}
+          source={own ? myPhotos[reply.index] : person.photos[reply.index]}
         />
       )}
       <View style={{ flexShrink: 1, gap: 4 }}>
         <T b color="#ac214e" size={14}>
-          {person.name}’s {reply.kind}
+          {own ? "Your" : person.name + "’s"} {reply.kind}
         </T>
         {reply.kind === "prompt" && (
           <>
@@ -83,13 +87,13 @@ export function MatchProfile({
     set("");
     select(undefined);
   }
-  function submit() {
+  const submit = async () => {
     if (reply && text.trim()) {
-      send(id, text.trim(), undefined, reply);
-      finish();
+      if (await send(id, text.trim(), undefined, reply)) finish();
     }
-  }
+  };
   function photo(index: number) {
+    if (!person.photos[index]) return null;
     return (
       <View style={{ position: "relative" }}>
         <Image
@@ -164,7 +168,9 @@ export function MatchProfile({
                 <View style={s.row}>
                   <I name="location-outline" size={18} />
                   <T style={{ flex: 1 }}>
-                    {person.location} · {person.distance} km
+                    {live
+                      ? person.location || "Location not shared"
+                      : person.location + " · " + person.distance + " km"}
                   </T>
                   <T b color="#b52250" size={14}>
                     {person.score}% match
@@ -178,13 +184,15 @@ export function MatchProfile({
                     ["heart-outline", person.interests],
                     ["happy-outline", person.favourites.join(" · ")],
                   ] as const
-                ).map(([icon, value]) => (
-                  <View style={s.row} key={icon}>
-                    <I name={icon} size={21} />
-                    <T style={{ flex: 1 }}>{value}</T>
-                  </View>
-                ))}
-                <VoicePlayer uri={person.voice} />
+                )
+                  .filter(([, value]) => !!value)
+                  .map(([icon, value]) => (
+                    <View style={s.row} key={icon}>
+                      <I name={icon} size={21} />
+                      <T style={{ flex: 1 }}>{value}</T>
+                    </View>
+                  ))}
+                {!!person.voice && <VoicePlayer uri={person.voice} />}
                 {person.prompts.map((item, i) => (
                   <View key={item.question} style={{ gap: 18 }}>
                     <Button
@@ -213,6 +221,9 @@ export function MatchProfile({
                     </Button>
                     {photo(i + 1)}
                   </View>
+                ))}
+                {person.photos.slice(person.prompts.length + 1).map((_, i) => (
+                  <View key={i}>{photo(i + person.prompts.length + 1)}</View>
                 ))}
                 <PrimaryButton
                   title={"Message " + person.name}
