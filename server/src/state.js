@@ -1,3 +1,5 @@
+import { compareTaste } from "../../utils/compatibility.ts";
+import { tastes } from "./tastes.js";
 import { requireThat } from "./validation.js";
 export async function saveProfile(tx, uid, profile) {
   await tx.query("select uid from giggle.profiles where uid=$1 for update", [
@@ -42,7 +44,7 @@ export async function snapshot(tx, uid, storage) {
   );
   const { rows: rooms } = await tx.query(
     `
- select r.id,r.blind,r.ended,r.reveal_a and r.reveal_b as revealed,
+ select p.uid,r.id,r.blind,r.ended,r.reveal_a and r.reveal_b as revealed,
  case when r.a=$1 then r.reveal_a else r.reveal_b end as requested,
  p.profile,p.activity and p.seen>now()-interval '45 seconds' as online,
  mine.blocked,mine.report,
@@ -62,6 +64,12 @@ export async function snapshot(tx, uid, storage) {
     blocked: [],
     reports: {},
   };
+  const profiles = rooms.length
+    ? await tastes(tx, [
+        uid,
+        ...rooms.filter((r) => !r.blocked).map((r) => r.uid),
+      ])
+    : null;
   const myLikes = history.filter((h) => h.like).map((h) => h.id);
   for (const r of rooms) {
     if (r.report) result.reports[r.id] = r.report;
@@ -70,16 +78,21 @@ export async function snapshot(tx, uid, storage) {
       continue;
     }
     const hidden = r.blind && !r.revealed;
-    const common = myLikes.filter((i) => r.likes.includes(i));
-    const score = Math.round(
-      (100 * common.length) /
-        Math.max(1, new Set([...myLikes, ...r.likes]).size),
+    const peerLikes = new Set(r.likes);
+    const common = myLikes.filter((i) => peerLikes.has(i));
+    const { score, tags } = compareTaste(
+      profiles.get(uid),
+      profiles.get(r.uid),
     );
     const { rows: messages } = await tx.query(
-      `select id,sender=$1 as mine,body as text,meme,reply,sent,seen from giggle.messages where room=$2 order by id desc limit 100`,
-      [uid, r.id],
+      `select m.id,m.sender=$1 as mine,m.body as text,m.meme,m.reply,m.sent,m.seen,m.attachment,f.kind,
+ m.reactions->>($1::uuid::text) as "myReaction",m.reactions->>($3::uuid::text) as "theirReaction",
+ case when q.id is not null then json_build_object('id',q.id,'mine',q.sender=$1,'text',left(q.body,120)) end as quote
+ from giggle.messages m left join giggle.media f on m.attachment=f.id left join giggle.messages q on m.quoted=q.id and q.room=m.room where m.room=$2 order by m.id desc limit 100`,
+      [uid, r.id, r.uid],
     );
     for (const m of messages) {
+      if (m.attachment) m.attachment = await storage.url(m.attachment);
       if (m.meme === null) delete m.meme;
       if (!m.reply) delete m.reply;
       else if (m.reply.kind === "photo") {
@@ -97,6 +110,7 @@ export async function snapshot(tx, uid, storage) {
       requested: r.requested,
       common,
       score,
+      tags,
       online: !hidden && me.activity && r.online,
       profile: hidden ? null : await hydrate(r.profile),
       messages: messages.reverse(),
