@@ -1,3 +1,5 @@
+import {SafeAreaView} from "react-native-safe-area-context"
+import {FormScroll,scrollProps} from "./Viewport"
 import React from "react";
 import {
   ActivityIndicator,
@@ -13,7 +15,7 @@ import { Image } from "expo-image";
 import I from "@expo/vector-icons/Ionicons";
 import { router } from "expo-router";
 import { people } from "@/data";
-import { shared } from "@/store";
+import { shared, useApp } from "@/store";
 import Animated, {
   FadeInDown,
   useReducedMotion,
@@ -191,10 +193,13 @@ export function UserAvatar({
   online?: boolean;
   hidden?: boolean;
 }) {
+  const cover = useApp((s) => s.photos[0]);
   return (
     <View>
       <Image
-        source={people[id].photo}
+        source={
+          id === 0 && cover && cover !== "default" ? cover : people[id].photo
+        }
         blurRadius={hidden ? 55 : 0}
         style={{
           width: size,
@@ -299,13 +304,12 @@ export function Page({
   right,
 }: React.PropsWithChildren<React.ComponentProps<typeof ScreenHeader>>) {
   return (
-    <ScrollView
-      keyboardShouldPersistTaps="handled"
+    <FormScroll {...scrollProps} style={{flex:1}}
       contentContainerStyle={s.page}
     >
       <ScreenHeader {...{ title, backward, right }} />
       {children}
-    </ScrollView>
+    </FormScroll>
   );
 }
 export function Sheet({
@@ -321,7 +325,7 @@ export function Sheet({
       onRequestClose={close}
       animationType={reduce ? "none" : "fade"}
     >
-      <View
+      <SafeAreaView
         style={[
           s.center,
           {
@@ -348,14 +352,13 @@ export function Sheet({
             title={title}
             right={<Circle label="Close" icon="close" onPress={close} />}
           />
-          <ScrollView
-            keyboardShouldPersistTaps="handled"
+          <ScrollView {...scrollProps}
             contentContainerStyle={{ gap: 14, paddingBottom: 8 }}
           >
             {children}
           </ScrollView>
         </Animated.View>
-      </View>
+      </SafeAreaView>
     </Modal>
   );
 }
