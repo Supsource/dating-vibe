@@ -1,11 +1,11 @@
+import {KeyboardFrame,scrollProps} from "./Viewport"
 import { MatchProfile, ReplyPreview } from "./MatchProfile";
 import { Starters } from "./ProfilePrompts";
 import {
   View,
   ScrollView,
   TextInput,
-  Platform,
-  KeyboardAvoidingView,
+  FlatList,Keyboard,
 } from "react-native";
 import { useState, useEffect, useRef, ReactNode } from "react";
 import Animated, {
@@ -133,7 +133,7 @@ function MessageInput({
         />
         <TextInput
           accessibilityLabel="Message"
-          style={[s.field, { flex: 1, minWidth: 0 }]}
+          style={[s.field, { flex: 1, minWidth: 0,maxHeight:96 }]}
           placeholder="Message…"
           multiline={draft.includes("\n")}
           value={draft}
@@ -208,7 +208,12 @@ export function Conversation({
 }) {
   const { threads, unread, blocked, activity } = useApp(),
     typing = useTyping((s) => s[id]),
-    ref = useRef<React.ComponentRef<typeof ScrollView>>(null);
+    ref = useRef<FlatList<Message>>(null);
+  const nearEnd=useRef(true)
+  const [compact,resize]=useState(false)
+  function followLatest(){
+    if(nearEnd.current)ref.current?.scrollToEnd({animated:false})
+  }
   const [profile, show] = useState(false);
   const [draft, setDraft] = useState("");
   const focused = useIsFocused();
@@ -224,9 +229,8 @@ export function Conversation({
       </View>
     );
   return (
-    <KeyboardAvoidingView
-      behavior={Platform.OS === "ios" ? "padding" : undefined}
-      style={[s.page, { flex: 1, padding: 14, gap: 10 }]}
+    <KeyboardFrame onLayout={e=>resize(e.nativeEvent.layout.height<390)}
+      style={[s.page, { flex: 1, paddingHorizontal: 14,paddingVertical:compact?4:12, gap: compact?4:10 }]}
     >
       <View style={s.row}>
         {!embedded && (
@@ -243,7 +247,7 @@ export function Conversation({
           <Button
             label={"View " + people[id].name + " profile"}
             style={[s.row, { flex: 1 }]}
-            onPress={() => show(true)}
+            onPress={() => {Keyboard.dismiss();show(true)}}
           >
             <UserAvatar id={id} online={activity} />
             <View style={{ flex: 1 }}>
@@ -273,21 +277,20 @@ export function Conversation({
           <Starters id={id} choose={(text) => setDraft(text + draft)} />
         )}
       </View>
-      {actions}
-      <ScrollView
-        ref={ref}
-        onContentSizeChange={() => ref.current?.scrollToEnd()}
-        style={{ flex: 1 }}
-        contentContainerStyle={{ gap: 14, paddingVertical: 14 }}
-      >
-        {threads[id]?.map((m, i) => <ChatBubble id={id} key={i} m={m} />) || (
-          <EmptyState text="Break the ice with a favourite meme." />
-        )}
-        {typing && <T color={c.grey}>Typing…</T>}
-      </ScrollView>
-      {anonymous && (
+      {!compact&&actions}
+      <FlatList {...scrollProps} ref={ref} style={{flex:1}} data={threads[id]??[]}
+       keyExtractor={(_,index)=>String(index)}
+       renderItem={({item})=><ChatBubble id={id} m={item}/>}
+       contentContainerStyle={{gap:14,paddingVertical:12}}
+       ListEmptyComponent={<EmptyState text="Break the ice with a favourite meme."/>}
+       ListFooterComponent={typing?<T color={c.grey}>Typing…</T>:undefined}
+       onScroll={({nativeEvent:e})=>{nearEnd.current=e.contentSize.height-e.layoutMeasurement.height-e.contentOffset.y<90}}
+       onContentSizeChange={()=>{if(threads[id]?.at(-1)?.mine)nearEnd.current=true;followLatest()}}
+       onLayout={followLatest}
+      />
+      {anonymous&&!compact && (
         <View>
-          <ScrollView
+          <ScrollView {...scrollProps}
             horizontal
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={{ gap: 8 }}
@@ -309,6 +312,6 @@ export function Conversation({
         </View>
       )}
       <MessageInput id={id} draft={draft} set={setDraft} />
-    </KeyboardAvoidingView>
+    </KeyboardFrame>
   );
 }
