@@ -1,4 +1,5 @@
-import { live, mutate } from "./live";
+import { compareTaste, type Taste } from "@/utils/compatibility";
+import { live, mutate, media } from "./live";
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
 import AsyncStorage from "@react-native-async-storage/async-storage";
@@ -41,19 +42,47 @@ export function eligible(id: number) {
     people[id].distance <= +p.distance
   );
 }
-export function rank(ids: number[], tags: string[]) {
-  const score = (id: number) =>
-    tags.filter((t) => people[id].favourites.includes(t)).length;
-  return ids.filter(eligible).sort((a, b) => score(b) - score(a));
+function offlineTaste(history: typeof initial.history) {
+  const taste: Taste = new Map();
+  for (const h of history)
+    for (const tag of memes[h.id].tags) {
+      const counts = taste.get(tag) ?? { likes: 0, skips: 0 };
+      if (h.like) counts.likes++;
+      else counts.skips++;
+      taste.set(tag, counts);
+    }
+  return taste;
+}
+function demoComparison(id: number, taste: Taste) {
+  const other: Taste = new Map(
+    people[id].favourites.map((tag) => [tag, { likes: 4, skips: 0 }]),
+  );
+  return compareTaste(taste, other);
+}
+export function compatibility(id: number) {
+  if (live) return { score: people[id].score, tags: people[id].favourites };
+  return demoComparison(id, offlineTaste(useApp.getState().history));
+}
+export function rank(
+  ids: number[],
+  history = useApp.getState().history,
+  regular = false,
+) {
+  const taste = offlineTaste(history);
+  return ids
+    .filter(eligible)
+    .map((id) => ({ id, ...demoComparison(id, taste) }))
+    .filter((p) => !regular || p.qualifies)
+    .sort((a, b) => b.score - a.score)
+    .map((p) => p.id);
 }
 export function swipe(id: number, like: boolean) {
   const { history, matches, visible, date } = useApp.getState();
-  const match =
-    like && visible && liked().length % 2 === 1
-      ? rank([6, 7, 8, 9], memes[id].tags).find(
-          (i) => !matches.includes(i) && i !== date,
-        )
-      : undefined;
+  const match = visible
+    ? rank([6, 7, 8, 9], [...history, { id, like }], true).find(
+        (i) => !matches.includes(i) && i !== date,
+      )
+    : undefined;
   patch({
     history: [...history, { id, like, match }],
     matches: match ? [match, ...matches] : matches,
@@ -72,21 +101,24 @@ export function undo() {
     matches: matches.filter((i) => i !== last?.match || threads[i]),
   });
 }
-export function shared(id: number) {
-  if (live) return people[id].favourites;
-  const h = useApp.getState().history.find((h) => h.match === id);
-  return h ? memes[h.id].tags : people[id].favourites;
-}
 export const useTyping = create<Record<number, boolean>>(() => ({}));
 export async function send(
   id: number,
   text: string,
   meme?: number,
   reply?: Message["reply"],
+  quote?: Message["quote"],
+  file?: { uri: string; kind: "voice" | "photo" },
 ) {
   if (live)
     return Boolean(
-      await mutate("/rooms/" + id + "/messages", { text, meme, reply }),
+      await mutate("/rooms/" + id + "/messages", {
+        text,
+        meme,
+        reply,
+        quoted: quote?.id,
+        attachment: file ? await media(file.uri, file.kind) : undefined,
+      }),
     );
   const message = (mine: boolean, text: string, meme?: number): Message => ({
     mine,
@@ -100,19 +132,25 @@ export async function send(
   });
   const thread = [
     ...(useApp.getState().threads[id] || []),
-    { ...message(true, text, meme), reply },
+    {
+      ...message(true, text, meme),
+      reply,
+      quote,
+      attachment: file?.uri,
+      kind: file?.kind,
+    },
   ];
   patch((s) => ({ threads: { ...s.threads, [id]: thread } }));
   useTyping.setState({ [id]: true });
   setTimeout(() => {
     const s = useApp.getState();
-    if (s.threads[id] !== thread) return;
+    if (s.threads[id]?.length !== thread.length) return;
     useTyping.setState({ [id]: false });
     if (!s.blocked.includes(id))
       patch({
         threads: {
           ...s.threads,
-          [id]: [...thread, message(false, replies[thread.length % 4])],
+          [id]: [...s.threads[id], message(false, replies[thread.length % 4])],
         },
         unread: s.unread.includes(id) ? s.unread : [id, ...s.unread],
       });
