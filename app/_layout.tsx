@@ -1,3 +1,4 @@
+import { Account } from "@/components/Account";
 import { AppViewport } from "@/components/Viewport";
 import { Stack } from "expo-router";
 import { useFonts } from "expo-font";
@@ -23,18 +24,20 @@ export default function Root() {
       <AppViewport>
         <StatusBar style="dark" />
         {ready && (loaded || error) ? (
-          <Stack
-            screenLayout={({ children }) => (
-              <SafeAreaView style={{ flex: 1, backgroundColor: "white" }}>
-                {children}
-              </SafeAreaView>
-            )}
-            screenOptions={{
-              headerShown: false,
-              animation: reduce ? "none" : "fade",
-              contentStyle: { backgroundColor: "white" },
-            }}
-          />
+          <Account>
+            <Stack
+              screenLayout={({ children }) => (
+                <SafeAreaView style={{ flex: 1, backgroundColor: "white" }}>
+                  {children}
+                </SafeAreaView>
+              )}
+              screenOptions={{
+                headerShown: false,
+                animation: reduce ? "none" : "fade",
+                contentStyle: { backgroundColor: "white" },
+              }}
+            />
+          </Account>
         ) : (
           <LoadingState />
         )}
