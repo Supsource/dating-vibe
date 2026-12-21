@@ -30,7 +30,7 @@ export async function tastes(tx, ids) {
  count(*) filter(where not liked)::int as skips
  from giggle.reactions r join giggle.memes m on m.id=r.meme
  cross join lateral unnest(coalesce(m.tags,array(select jsonb_array_elements_text($2::jsonb->m.id)))) t(tag)
- where r.uid=any($1::uuid[]) group by r.uid,t.tag`,
+ where m.asset is not null and not removed and r.uid=any($1::uuid[]) group by r.uid,t.tag`,
     [ids, JSON.stringify(legacy)],
   );
   for (const { uid, tag, likes, skips } of rows)
