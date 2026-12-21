@@ -1,0 +1,235 @@
+import { create } from "zustand";
+import { Platform } from "react-native";
+import { initial, Message, memes, people } from "@/data";
+import { liveProfiles } from "@/data/matches";
+
+const base = process.env.EXPO_PUBLIC_API_URL?.replace(/\/$/, "");
+export const live = !!base;
+export const sandbox = live && process.env.EXPO_PUBLIC_SANDBOX === "true";
+export const connection = create(() => ({
+  ready: false,
+  setup: false,
+  error: "",
+  searching: false,
+  requested: false,
+}));
+type Profile = typeof initial.profile &
+  Pick<typeof initial, "answers" | "voice" | "photos">;
+type Room = {
+  id: number;
+  blind: boolean;
+  revealed: boolean;
+  requested: boolean;
+  common: number[];
+  score: number;
+  online: boolean;
+  profile: Profile | null;
+  messages: (Message & { sent: string; seen: boolean })[];
+};
+type Snapshot = Pick<
+  typeof initial,
+  | "preferences"
+  | "alerts"
+  | "activity"
+  | "visible"
+  | "blocked"
+  | "reports"
+  | "history"
+> & {
+  profile: Profile | null;
+  rooms: Room[];
+  searching: boolean;
+  media: { voice: string | null; photos: string[] };
+};
+let getToken: (() => Promise<string>) | undefined;
+let apply: (s: typeof initial) => void;
+let epoch = 0,
+  serial = 0,
+  applied = 0;
+const mediaIds = new Map<string, string>();
+export function connect(token: () => Promise<string>, set: typeof apply) {
+  epoch++;
+  getToken = token;
+  apply = set;
+  return refresh();
+}
+export function disconnect() {
+  epoch++;
+  getToken = undefined;
+  mediaIds.clear();
+  for (const id of Object.keys(liveProfiles)) delete liveProfiles[+id];
+  people.length = 12;
+  connection.setState({
+    ready: false,
+    setup: false,
+    error: "",
+    requested: false,
+    searching: false,
+  });
+}
+async function request(path: string, method = "GET", data?: unknown) {
+  const token = await getToken?.();
+  if (!token) throw Error("Please sign in again.");
+  const file = data instanceof ArrayBuffer;
+  const response = await fetch(base + "/v1" + path, {
+    method,
+    headers: {
+      Authorization: "Bearer " + token,
+      ...(data === undefined
+        ? {}
+        : {
+            "Content-Type": file
+              ? "application/octet-stream"
+              : "application/json",
+          }),
+    },
+    body: data === undefined ? undefined : file ? data : JSON.stringify(data),
+  });
+  const result = await response.json();
+  if (!response.ok) throw Error(result.error || "Request failed");
+  return result;
+}
+function fail(error: unknown) {
+  connection.setState({
+    error: error instanceof Error ? error.message : "Connection failed",
+  });
+}
+export async function refresh() {
+  const version = ++serial,
+    session = epoch;
+  try {
+    const state: Snapshot = await request("/state");
+    if (session !== epoch || version <= applied) return;
+    applied = version;
+    if (!state.profile) {
+      connection.setState({ setup: true });
+      return;
+    }
+    const { photos, answers, voice, ...profile } = state.profile;
+    photos.forEach((url, i) => mediaIds.set(url, state.media.photos[i]));
+    if (voice && state.media.voice) mediaIds.set(voice, state.media.voice);
+    const threads: typeof initial.threads = {},
+      matches: number[] = [],
+      unread: number[] = [];
+    let date = 0,
+      revealed = false,
+      requested = false;
+    for (const id of state.blocked)
+      people[id] = {
+        ...people[0],
+        id,
+        name: "Blocked match",
+        photo: null,
+        online: false,
+      };
+    for (const room of state.rooms) {
+      const { id, common, score, online, profile: p } = room;
+      const favourites = [
+        ...new Set(common.flatMap((i) => memes[i].tags)),
+      ].slice(0, 2);
+      people[id] = {
+        id,
+        name: p?.name ?? "Secret Toast",
+        age: Number(p?.age ?? 0),
+        photo: p?.photos[0] ?? null,
+        online,
+        score,
+        favourites,
+        interests: p?.interests ?? "",
+        distance: 0,
+      };
+      if (p)
+        liveProfiles[id] = {
+          ...people[id],
+          school: p.school,
+          location: p.location,
+          bio: p.bio,
+          job: [p.job, p.workplace].filter(Boolean).join(" at "),
+          photos: p.photos,
+          voice: p.voice,
+          prompts: p.answers,
+        };
+      if (room.blind) {
+        date = id;
+        revealed = room.revealed;
+        requested = room.requested;
+      }
+      if (p) matches.push(id);
+      if (room.messages.some((m) => !m.mine && !m.seen)) unread.push(id);
+      if (room.messages.length)
+        threads[id] = room.messages.map((m) => ({
+          ...m,
+          sentAt: Date.parse(m.sent),
+          time: new Date(m.sent).toLocaleTimeString([], {
+            hour: "numeric",
+            minute: "2-digit",
+          }),
+        }));
+    }
+    const {
+      preferences,
+      alerts,
+      visible,
+      activity,
+      history,
+      blocked,
+      reports,
+      searching,
+    } = state;
+    apply({
+      profile,
+      photos,
+      answers,
+      voice,
+      preferences,
+      alerts,
+      visible,
+      activity,
+      history,
+      blocked,
+      reports,
+      date,
+      revealed,
+      matches,
+      threads,
+      unread,
+    });
+    connection.setState({ ready: true, setup: false, searching, requested });
+  } catch (e) {
+    if (epoch === session) fail(e);
+  }
+}
+export async function mutate(path: string, body?: unknown, method = "POST") {
+  const session = epoch;
+  try {
+    const result = await request(path, method, body);
+    if (session !== epoch) return;
+    await refresh();
+    return result;
+  } catch (e) {
+    if (session === epoch) fail(e);
+  }
+}
+async function media(uri: string, kind: "photo" | "voice") {
+  if (mediaIds.has(uri)) return mediaIds.get(uri)!;
+  if (/^https?:/i.test(uri))
+    throw Error("Reopen the profile editor and try again.");
+  const session = epoch;
+  const bytes =
+    Platform.OS === "web"
+      ? await (await fetch(uri)).arrayBuffer()
+      : await new (require("expo-file-system").File)(uri).arrayBuffer();
+  if (epoch !== session) throw Error("Account changed");
+  const { id } = await request("/media/" + kind, "POST", bytes);
+  if (epoch !== session) throw Error("Account changed");
+  mediaIds.set(uri, id);
+  return id as string;
+}
+export async function saveLiveProfile(p: Profile) {
+  const session = epoch;
+  const photos = [];
+  for (const uri of p.photos) photos.push(await media(uri, "photo"));
+  const voice = p.voice ? await media(p.voice, "voice") : null;
+  if (session !== epoch) return;
+  return mutate("/profile", { ...p, photos, voice }, "PUT");
+}
