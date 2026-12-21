@@ -1,10 +1,23 @@
+import { ageFromDate } from "../../utils/onboarding.ts";
 import { compareTaste } from "../../utils/compatibility.ts";
 import { tastes } from "./tastes.js";
 import { requireThat } from "./validation.js";
 export async function saveProfile(tx, uid, profile) {
-  await tx.query("select uid from giggle.profiles where uid=$1 for update", [
-    uid,
-  ]);
+  const existing = await tx.query(
+    "select profile from giggle.profiles where uid=$1 for update",
+    [uid],
+  );
+  const details = existing.rows[0]?.profile.onboarding ?? profile.onboarding;
+  if (details) {
+    const age = ageFromDate(details.birthDate);
+    requireThat(
+      age !== null && age >= 18 && age <= 100,
+      400,
+      "Enter a valid date of birth for ages 18–100.",
+    );
+    profile.age = String(age);
+    profile.onboarding = details;
+  }
   const ids = [...profile.photos, ...(profile.voice ? [profile.voice] : [])];
   if (ids.length) {
     const media = await tx.query(
@@ -21,7 +34,7 @@ export async function saveProfile(tx, uid, profile) {
     );
   }
   await tx.query(
-    "insert into giggle.profiles(uid,profile) values($1,$2) on conflict(uid) do update set profile=$2",
+    "insert into giggle.profiles(uid,profile) values($1,$2) on conflict(uid) do update set profile=$2, visible=case when giggle.profiles.profile ? 'pending' then true else giggle.profiles.visible end",
     [uid, profile],
   );
 }
@@ -29,17 +42,18 @@ export async function snapshot(tx, uid, storage) {
   const {
     rows: [me],
   } = await tx.query(
-    `update giggle.profiles set seen=now() where uid=$1 returning profile,preferences,alerts,visible,activity,coalesce(queued>now()-interval '2 minutes',false) as searching`,
+    `update giggle.profiles set seen=now() where uid=$1 returning (select coalesce(sum(1+edits),0)::int from giggle.memes where asset is not null) as catalog,profile,preferences,alerts,visible,activity,coalesce(queued>now()-interval '2 minutes',false) as searching`,
     [uid],
   );
-  if (!me) return { profile: null };
-  const hydrate = async (p) => ({
+  if (!me || me.profile.pending) return { profile: null };
+  const hydrate = async ({ onboarding, ...p }) => ({
     ...p,
+    ...(onboarding ? { age: String(ageFromDate(onboarding.birthDate)) } : {}),
     photos: await Promise.all(p.photos.map((id) => storage.url(id))),
     voice: p.voice ? await storage.url(p.voice) : "",
   });
   const { rows: history } = await tx.query(
-    'select meme as id,liked as "like" from giggle.reactions where uid=$1 order by seq',
+    'select meme as id,liked as "like" from giggle.reactions join giggle.memes on meme=id where uid=$1 and asset is not null and not removed order by seq',
     [uid],
   );
   const { rows: rooms } = await tx.query(
@@ -48,7 +62,7 @@ export async function snapshot(tx, uid, storage) {
  case when r.a=$1 then r.reveal_a else r.reveal_b end as requested,
  p.profile,p.activity and p.seen>now()-interval '45 seconds' as online,
  mine.blocked,mine.report,
- array(select meme from giggle.reactions where uid=p.uid and liked) as likes
+ array(select meme from giggle.reactions join giggle.memes on meme=giggle.memes.id where uid=p.uid and liked and asset is not null and not removed) as likes
  from giggle.rooms r join giggle.profiles p on p.uid=case when r.a=$1 then r.b else r.a end
  left join giggle.safety mine on mine.room=r.id and mine.actor=$1
  where $1 in(r.a,r.b) and (mine.blocked or (not r.ended and not exists(select from giggle.safety where room=r.id and blocked)))
@@ -57,6 +71,7 @@ export async function snapshot(tx, uid, storage) {
   );
   const result = {
     ...me,
+    categories: me.profile.onboarding?.categories ?? [],
     profile: await hydrate(me.profile),
     media: { photos: me.profile.photos, voice: me.profile.voice },
     history,
