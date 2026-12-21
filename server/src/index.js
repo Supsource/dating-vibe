@@ -1,3 +1,4 @@
+import { streamChat } from "./stream.js";
 import { createClient } from "@supabase/supabase-js";
 import { postgres } from "./db.js";
 import { s3Store } from "./media.js";
@@ -9,6 +10,7 @@ const supabase = createClient(env.SUPABASE_URL, env.SUPABASE_PUBLISHABLE_KEY, {
 const db = postgres(env.DATABASE_URL);
 const app = build({
   db,
+  stream: streamChat(env),
   origins: env.WEB_ORIGINS?.split(","),
   storage: s3Store(env.S3_BUCKET, env.AWS_REGION),
   verify: async (token) => {
