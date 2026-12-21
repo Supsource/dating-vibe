@@ -47,36 +47,44 @@ function ProfileCard({ type }: { type: string }) {
           </T>
         </Button>
       </View>
-      <Button
-        label="View full photo"
-        onPress={() => show(true)}
-        style={{
-          width: "100%",
-          aspectRatio: 1.1,
-          borderRadius: 24,
-          overflow: "hidden",
-        }}
-      >
-        <Image
-          source={photoSource(photos[selected])}
-          style={{ width: "100%", height: "100%" }}
+      {photos.length === 0 ? (
+        <PrimaryButton
+          light
+          title="Add photos"
+          onPress={() => router.push("/profile/edit")}
         />
-        <View
+      ) : (
+        <Button
+          label="View full photo"
+          onPress={() => show(true)}
           style={{
-            position: "absolute",
-            bottom: 15,
-            left: 16,
-            paddingHorizontal: 13,
-            paddingVertical: 7,
-            backgroundColor: "#fffffff0",
+            width: "100%",
+            aspectRatio: 1.1,
             borderRadius: 24,
+            overflow: "hidden",
           }}
         >
-          <T b size={14}>
-            {type}
-          </T>
-        </View>
-      </Button>
+          <Image
+            source={photoSource(photos[selected])}
+            style={{ width: "100%", height: "100%" }}
+          />
+          <View
+            style={{
+              position: "absolute",
+              bottom: 15,
+              left: 16,
+              paddingHorizontal: 13,
+              paddingVertical: 7,
+              backgroundColor: "#fffffff0",
+              borderRadius: 24,
+            }}
+          >
+            <T b size={14}>
+              {type}
+            </T>
+          </View>
+        </Button>
+      )}
       {preview && (
         <Sheet
           title={"Photo " + (selected + 1) + " of " + photos.length}
