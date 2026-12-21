@@ -1,4 +1,4 @@
-import { catalogMigration, migration, postgres } from "./db.js";
+import { chatMigration, catalogMigration, migration, postgres } from "./db.js";
 const db = postgres(process.env.DATABASE_URL);
 try {
   const sql = await migration();
@@ -13,6 +13,14 @@ try {
         .rows[0].installed
     )
       await tx.query(await catalogMigration());
+    if (
+      !(
+        await tx.query(
+          "select 1 from information_schema.columns where table_schema='giggle' and table_name='messages' and column_name='attachment'",
+        )
+      ).rows.length
+    )
+      await tx.query(await chatMigration());
   });
   console.log("Giggle schema ready");
 } finally {
