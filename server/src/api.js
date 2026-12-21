@@ -1,3 +1,4 @@
+import { deliver } from "./stream.js";
 import { gzipSync } from "node:zlib";
 import Fastify from "fastify";
 import cors from "@fastify/cors";
@@ -16,7 +17,7 @@ import {
 import { saveProfile, snapshot } from "./state.js";
 import { upload } from "./media.js";
 
-export function build({ db, verify, storage, origins = [] }) {
+export function build({ db, verify, storage, stream, origins = [] }) {
   const app = Fastify({ bodyLimit: 32768, requestTimeout: 30000 });
   app.register(cors, {
     origin: origins,
@@ -126,7 +127,7 @@ export function build({ db, verify, storage, origins = [] }) {
       route("POST", "/reactions", (tx, uid, b) =>
         react(tx, uid, v.reaction.parse(b)),
       );
-      route("DELETE", "/reactions/latest", undo);
+      route("DELETE", "/reactions/latest", (tx, uid) => undo(tx, uid, stream));
       route("POST", "/blind", search);
       route("DELETE", "/blind", async (tx, uid) => {
         await lock(tx);
@@ -134,9 +135,40 @@ export function build({ db, verify, storage, origins = [] }) {
           uid,
         ]);
       });
-      route("POST", "/rooms/:id/messages", (tx, uid, b, id) =>
-        send(tx, uid, id, v.message.parse(b)),
-      );
+      route("POST", "/rooms/:id/stream", async (tx, uid, b, id) => {
+        const room = await roomFor(tx, uid, id);
+        return stream ? stream.session(room, uid) : { enabled: false };
+      });
+      route("POST", "/rooms/:id/messages", async (tx, uid, b, id) => {
+        const body = v.message.parse(b);
+        const result = await send(tx, uid, id, body);
+        if (stream) {
+          const room = await roomFor(tx, uid, id);
+          await deliver(() => stream.publish(room, uid, result.id, body));
+        }
+        return result;
+      });
+      route("POST", "/rooms/:id/reaction", async (tx, uid, b, id) => {
+        const room = await roomFor(tx, uid, id);
+        const message = v.roomId.parse(b?.message);
+        const type = b?.type;
+        v.requireThat(
+          ["heart", "laugh", "fire", "wow", "sad", "like", null].includes(type),
+        );
+        const { rows } = await tx.query(
+          "select reactions->>($3::uuid::text) as previous from giggle.messages where room=$1 and id=$2",
+          [id, message, uid],
+        );
+        v.requireThat(rows.length, 404, "Message unavailable");
+        await tx.query(
+          "update giggle.messages set reactions=jsonb_strip_nulls(reactions||jsonb_build_object($2::text,$3::text)) where id=$1",
+          [message, uid, type],
+        );
+        if (stream)
+          await deliver(() =>
+            stream.react(room, uid, message, type, rows[0].previous),
+          );
+      });
       route("POST", "/rooms/:id/read", async (tx, uid, b, id) => {
         await roomFor(tx, uid, id);
         await tx.query(
@@ -154,12 +186,18 @@ export function build({ db, verify, storage, origins = [] }) {
         return rows[0];
       });
       route("DELETE", "/rooms/:id", async (tx, uid, b, id) => {
-        await roomFor(tx, uid, id);
+        const room = await roomFor(tx, uid, id);
+        if (stream) await deliver(() => stream.close(room));
         await tx.query("update giggle.rooms set ended=true where id=$1", [id]);
       });
-      route("POST", "/rooms/:id/safety", (tx, uid, b, id) =>
-        moderate(tx, uid, id, v.safety.parse(b)),
-      );
+      route("POST", "/rooms/:id/safety", async (tx, uid, b, id) => {
+        const action = v.safety.parse(b);
+        await moderate(tx, uid, id, action);
+        if (stream && action.blocked) {
+          const room = await roomFor(tx, uid, id, true);
+          await deliver(() => stream.close(room));
+        }
+      });
     },
     { prefix: "/v1" },
   );
