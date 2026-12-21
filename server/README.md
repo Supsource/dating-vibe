@@ -1,6 +1,6 @@
 # Giggle API
 
-The API runs on Node 24 with Fastify. Supabase Auth verifies user sessions, Postgres stores application data, and AWS S3 stores profile media. The client uses the bundled meme IDs 0–19. Keep their order stable.
+The API runs on Node 24 with Fastify. Supabase Auth verifies user sessions, Postgres stores application data, and AWS S3 stores profile media. GET /v1/catalog serves 10,000 original setup and punchline combinations with bundled reaction artwork. IDs 0–19 remain bundled photo cards. Keep IDs stable. The frozen catalog migration and offline deck were built from content/sets.txt with content/build.js. Add new migrations for future changes.
 
 ## Try two accounts locally
 
@@ -38,11 +38,14 @@ Apply this after creating the dedicated login giggle_api in the target database.
 ```sql
 grant usage on schema giggle to giggle_api;
 grant usage on all sequences in schema giggle to giggle_api;
-grant select, insert, update, delete on all tables in schema giggle to giggle_api;
+grant select on giggle.memes to giggle_api;
+drop policy if exists catalog_read on giggle.memes;
+create policy catalog_read on giggle.memes for select to giggle_api using(true);
 do $$
 declare t text;
 begin
   foreach t in array array['profiles','media','reactions','rooms','messages','safety'] loop
+    execute format('grant select, insert, update, delete on giggle.%I to giggle_api', t);
     execute format('create policy api_access on giggle.%I for all to giggle_api using (true) with check (true)', t);
   end loop;
 end $$;
