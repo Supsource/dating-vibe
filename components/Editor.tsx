@@ -1,3 +1,7 @@
+import { Platform } from "react-native";
+import { PhotoGrid, VoiceEditor } from "./ProfileMedia";
+import { prepareMedia, discardMedia } from "./media";
+import { PromptEditor } from "./ProfilePrompts";
 import { View, TextInput } from "react-native";
 import { useState } from "react";
 import { patch, useApp } from "@/store";
@@ -7,23 +11,33 @@ const labels: Record<string, string> = {
   age: "Age",
   bio: "Bio",
   location: "Location",
+  school: "College or university",
+  job: "Job title",
+  workplace: "Workplace",
   interests: "Interests",
   min: "Minimum age",
   max: "Maximum age",
   distance: "Distance (km)",
 };
 export function Editor({ preferences = false }) {
-  const { profile, preferences: p } = useApp();
+  const { profile, preferences: p, photos, voice, answers } = useApp();
+  const [pics, setPics] = useState(photos),
+    [audio, setAudio] = useState(voice),
+    [items, setItems] = useState(answers),
+    [recording, lock] = useState(false),
+    [saving, busy] = useState(false);
   const [values, set] = useState<Record<string, string>>(
       preferences ? { ...p } : { ...profile },
     ),
     [error, warn] = useState("");
-  function save() {
+  async function save() {
     const v = Object.fromEntries(
       Object.entries(values).map(([k, t]) => [k, t.trim()]),
     );
-    if (Object.values(v).some((t) => !t))
-      return warn("Please fill in each field.");
+    if (preferences ? Object.values(v).some((t) => !t) : !v.name)
+      return warn(
+        preferences ? "Please fill in each field." : "Enter your name.",
+      );
     const valid = (n: string, min = 18, max = 100) =>
       /^\d+$/.test(n) && +n >= min && +n <= max;
     if (preferences) {
@@ -39,12 +53,41 @@ export function Editor({ preferences = false }) {
       patch({ preferences: { min: v.min, max: v.max, distance: v.distance } });
     } else {
       if (!valid(v.age)) return warn("Enter an age from 18 to 100.");
-      patch({ profile: { ...profile, ...v } });
+      if (items.some((t) => !t.answer.trim()))
+        return warn("Answer or remove empty prompts.");
+      busy(true);
+      try {
+        const next =
+          Platform.OS === "web"
+            ? pics
+            : await Promise.all(pics.map((uri) => prepareMedia(uri, "photo")));
+        const intro =
+          Platform.OS === "web" ? audio : await prepareMedia(audio, "voice");
+        await patch({
+          profile: { ...profile, ...v },
+          photos: next,
+          voice: intro,
+          answers: items.map((t) => ({ ...t, answer: t.answer.trim() })),
+        });
+        for (const uri of [...photos, voice])
+          if (!next.includes(uri) && intro !== uri) discardMedia(uri);
+      } catch {
+        busy(false);
+        return warn("Couldn’t save media. Check free space and try again.");
+      }
     }
     back();
   }
   return (
     <Page title={preferences ? "Dating preferences" : "Edit profile"} backward>
+      {!preferences && (
+        <>
+          <PhotoGrid photos={pics} change={setPics} />
+          <T b size={20}>
+            About me
+          </T>
+        </>
+      )}
       {Object.entries(values).map(([key, value]) => {
         const numeric = ["min", "max", "distance", "age"].includes(key);
         return (
@@ -53,6 +96,7 @@ export function Editor({ preferences = false }) {
             <TextInput
               accessibilityLabel={labels[key]}
               style={s.field}
+              placeholder={numeric || key === "name" ? "" : "Optional"}
               value={value}
               keyboardType={numeric ? "number-pad" : "default"}
               maxLength={numeric ? 3 : key === "bio" ? 200 : 55}
@@ -62,8 +106,18 @@ export function Editor({ preferences = false }) {
           </View>
         );
       })}
+      {!preferences && (
+        <>
+          <VoiceEditor uri={audio} change={setAudio} lock={lock} />
+          <PromptEditor items={items} change={setItems} />
+        </>
+      )}
       {!!error && <T color="#bd2146">{error}</T>}
-      <PrimaryButton title="Save changes" onPress={save} />
+      <PrimaryButton
+        disabled={recording || saving}
+        title="Save changes"
+        onPress={save}
+      />
     </Page>
   );
 }
