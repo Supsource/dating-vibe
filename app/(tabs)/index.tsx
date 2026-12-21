@@ -1,4 +1,5 @@
-import { live, mutate } from "@/store/live";
+import { nextCards } from "@/utils/feed";
+import { connection, live, mutate } from "@/store/live";
 import { scrollProps } from "@/components/Viewport";
 import { scheduleOnRN } from "react-native-worklets";
 import {
@@ -8,7 +9,7 @@ import {
   Platform,
   ScrollView,
 } from "react-native";
-import { useState } from "react";
+import { useState, useMemo } from "react";
 import { router } from "expo-router";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import Animated, {
@@ -35,7 +36,7 @@ import {
   EmptyState,
   Button,
 } from "@/components/ui";
-import { feedOrder, filters, memes, people } from "@/data";
+import { filters, memes, people } from "@/data";
 import { useApp, undo, swipe } from "@/store";
 function MatchModal({ id, close }: { id: number; close: () => void }) {
   const reduce = useReducedMotion();
@@ -251,13 +252,11 @@ export default function Feed() {
     [filter, choose] = useState("All"),
     [open, show] = useState(false),
     history = useApp((s) => s.history);
-  const seen = new Set(history.map((h) => h.id));
-  const ids: number[] = [];
-  for (const id of feedOrder) {
-    if (!seen.has(id) && (filter === "All" || memes[id].tags.includes(filter)))
-      ids.push(id);
-    if (ids.length === 3) break;
-  }
+  const feedKey = connection((s) => s.feedKey);
+  const ids = useMemo(
+    () => nextCards(memes, history, feedKey, filter),
+    [history, feedKey, filter],
+  );
   const [viewport, measure] = useState({
     width,
     height: height - (wide ? 82 : 144),
