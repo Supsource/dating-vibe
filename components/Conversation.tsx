@@ -1,3 +1,5 @@
+import { MatchProfile, ReplyPreview } from "./MatchProfile";
+import { Starters } from "./ProfilePrompts";
 import {
   View,
   ScrollView,
@@ -55,7 +57,7 @@ export function MemePicker({ select }: { select: (id: number) => void }) {
     <EmptyState text="Like memes in your feed to see them here." />
   );
 }
-function ChatBubble({ m }: { m: Message }) {
+function ChatBubble({ m, id }: { m: Message; id: number }) {
   const reduce = useReducedMotion();
   return (
     <Animated.View
@@ -66,6 +68,7 @@ function ChatBubble({ m }: { m: Message }) {
         gap: 5,
       }}
     >
+      {m.reply && <ReplyPreview id={id} reply={m.reply} />}
       {m.meme !== undefined ? (
         <View
           style={{
@@ -99,9 +102,16 @@ function ChatBubble({ m }: { m: Message }) {
     </Animated.View>
   );
 }
-function MessageInput({ id }: { id: number }) {
-  const [draft, set] = useState(""),
-    [panel, open] = useState("");
+function MessageInput({
+  id,
+  draft,
+  set,
+}: {
+  id: number;
+  draft: string;
+  set: (text: string) => void;
+}) {
+  const [panel, open] = useState("");
   function submit() {
     if (draft.trim()) {
       send(id, draft.trim());
@@ -125,6 +135,7 @@ function MessageInput({ id }: { id: number }) {
           accessibilityLabel="Message"
           style={[s.field, { flex: 1, minWidth: 0 }]}
           placeholder="Message…"
+          multiline={draft.includes("\n")}
           value={draft}
           onChangeText={set}
           returnKeyType="send"
@@ -198,6 +209,8 @@ export function Conversation({
   const { threads, unread, blocked, activity } = useApp(),
     typing = useTyping((s) => s[id]),
     ref = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const [profile, show] = useState(false);
+  const [draft, setDraft] = useState("");
   const focused = useIsFocused();
   useEffect(() => {
     if (focused && unread.includes(id))
@@ -219,19 +232,46 @@ export function Conversation({
         {!embedded && (
           <Circle icon="chevron-back" label="Back" onPress={onExit} />
         )}
-        <UserAvatar id={id} hidden={anonymous} online={activity} />
-        <View>
-          <T b size={20}>
-            {anonymous ? "Secret Toast" : people[id].name}
-          </T>
-          <T size={13} color={c.grey}>
-            {typing
-              ? "Typing…"
-              : activity && people[id].online
-                ? "Online"
-                : people[id].score + "% humour match"}
-          </T>
-        </View>
+        {anonymous ? (
+          <View style={[s.row, { flex: 1 }]}>
+            <UserAvatar id={id} hidden />
+            <T b size={20}>
+              Secret Toast
+            </T>
+          </View>
+        ) : (
+          <Button
+            label={"View " + people[id].name + " profile"}
+            style={[s.row, { flex: 1 }]}
+            onPress={() => show(true)}
+          >
+            <UserAvatar id={id} online={activity} />
+            <View style={{ flex: 1 }}>
+              <T b size={20}>
+                {people[id].name}
+              </T>
+              <T size={13} color={c.grey}>
+                {typing
+                  ? "Typing…"
+                  : activity && people[id].online
+                    ? "Online"
+                    : people[id].score + "% humour match"}
+              </T>
+            </View>
+          </Button>
+        )}
+        {profile && !anonymous && (
+          <MatchProfile
+            id={id}
+            close={() => show(false)}
+            chat={() => {
+              ref.current?.scrollToEnd();
+            }}
+          />
+        )}
+        {!anonymous && (
+          <Starters id={id} choose={(text) => setDraft(text + draft)} />
+        )}
       </View>
       {actions}
       <ScrollView
@@ -240,7 +280,7 @@ export function Conversation({
         style={{ flex: 1 }}
         contentContainerStyle={{ gap: 14, paddingVertical: 14 }}
       >
-        {threads[id]?.map((m, i) => <ChatBubble key={i} m={m} />) || (
+        {threads[id]?.map((m, i) => <ChatBubble id={id} key={i} m={m} />) || (
           <EmptyState text="Break the ice with a favourite meme." />
         )}
         {typing && <T color={c.grey}>Typing…</T>}
@@ -268,7 +308,7 @@ export function Conversation({
           </ScrollView>
         </View>
       )}
-      <MessageInput id={id} />
+      <MessageInput id={id} draft={draft} set={setDraft} />
     </KeyboardAvoidingView>
   );
 }
