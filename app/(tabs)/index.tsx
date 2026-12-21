@@ -1,4 +1,4 @@
-import { nextCards } from "@/utils/feed";
+import { updateDeck } from "@/utils/feed";
 import { connection, live, mutate } from "@/store/live";
 import { scrollProps } from "@/components/Viewport";
 import { scheduleOnRN } from "react-native-worklets";
@@ -9,7 +9,7 @@ import {
   Platform,
   ScrollView,
 } from "react-native";
-import { useState, useMemo } from "react";
+import { useState } from "react";
 import { router } from "expo-router";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import Animated, {
@@ -36,7 +36,7 @@ import {
   EmptyState,
   Button,
 } from "@/components/ui";
-import { filters, memes, people } from "@/data";
+import { filters, catalog, people } from "@/data";
 import { useApp, undo, swipe } from "@/store";
 function MatchModal({ id, close }: { id: number; close: () => void }) {
   const reduce = useReducedMotion();
@@ -252,17 +252,39 @@ export default function Feed() {
     [filter, choose] = useState("All"),
     [open, show] = useState(false),
     history = useApp((s) => s.history);
+  const categories = useApp((s) => s.categories);
   const feedKey = connection((s) => s.feedKey);
-  const ids = useMemo(
-    () => nextCards(memes, history, feedKey, filter),
-    [history, feedKey, filter],
+  const [deck, setDeck] = useState(() =>
+    updateDeck(catalog, history, feedKey, filter, undefined, categories),
   );
+  // Reconcile before rendering children so no intermediate card is painted.
+  if (
+    deck.cards !== catalog ||
+    deck.history !== history ||
+    deck.account !== feedKey ||
+    deck.filter !== filter
+  ) {
+    const next = updateDeck(
+      catalog,
+      history,
+      feedKey,
+      filter,
+      deck,
+      categories,
+    );
+    setDeck(next === deck ? { ...deck, history } : next);
+  }
+  const { ids } = deck;
   const [viewport, measure] = useState({
     width,
     height: height - (wide ? 82 : 144),
   });
-  const h = Math.max(300, Math.min(570, viewport.height - (wide ? 230 : 214))),
-    w = Math.min(viewport.width - 52, 470, h * 1.06);
+  const w = Math.min(
+      viewport.width - 52,
+      456,
+      Math.max(240, (viewport.height - (wide ? 230 : 214)) * 0.8),
+    ),
+    h = w * 1.25;
   return (
     <>
       {!wide && <MobileHeader />}
@@ -294,20 +316,28 @@ export default function Feed() {
           <SwipeableCardStack key={ids[0]} {...{ ids, w, h }} onMatch={set} />
         ) : (
           <>
-            <EmptyState text="You’ve seen every meme here!" />
+            <EmptyState
+              text={
+                catalog.length
+                  ? "You’ve seen every meme here!"
+                  : "No memes yet. New uploads will appear here."
+              }
+            />
             {filter !== "All" && (
               <PrimaryButton
                 title="Show all categories"
                 onPress={() => choose("All")}
               />
             )}
-            <PrimaryButton
-              title="Undo last swipe"
-              onPress={() => {
-                choose("All");
-                undo();
-              }}
-            />
+            {!!history.length && (
+              <PrimaryButton
+                title="Undo last swipe"
+                onPress={() => {
+                  choose("All");
+                  undo();
+                }}
+              />
+            )}
           </>
         )}
         {open && (
