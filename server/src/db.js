@@ -6,8 +6,13 @@ const sql = (name) =>
     "utf8",
   );
 export const catalogMigration = () => sql("202612210001_catalog.sql");
+export const chatMigration = () => sql("202612220001_chat.sql");
 export const migration = async () =>
-  (await sql("202612190001_giggle.sql")) + "\n" + (await catalogMigration());
+  (await sql("202612190001_giggle.sql")) +
+  "\n" +
+  (await catalogMigration()) +
+  "\n" +
+  (await chatMigration());
 export function postgres(url) {
   if (!url) throw Error("DATABASE_URL required");
   const pool = new pg.Pool({
