@@ -35,7 +35,7 @@ import {
   EmptyState,
   Button,
 } from "@/components/ui";
-import { memes, people } from "@/data";
+import { feedOrder, filters, memes, people } from "@/data";
 import { useApp, undo, swipe } from "@/store";
 function MatchModal({ id, close }: { id: number; close: () => void }) {
   const reduce = useReducedMotion();
@@ -251,13 +251,13 @@ export default function Feed() {
     [filter, choose] = useState("All"),
     [open, show] = useState(false),
     history = useApp((s) => s.history);
-  const ids = memes
-    .filter(
-      (m) =>
-        (filter === "All" || m.tags.includes(filter)) &&
-        !history.some((h) => h.id === m.id),
-    )
-    .map((m) => m.id);
+  const seen = new Set(history.map((h) => h.id));
+  const ids: number[] = [];
+  for (const id of feedOrder) {
+    if (!seen.has(id) && (filter === "All" || memes[id].tags.includes(filter)))
+      ids.push(id);
+    if (ids.length === 3) break;
+  }
   const [viewport, measure] = useState({
     width,
     height: height - (wide ? 82 : 144),
@@ -314,7 +314,7 @@ export default function Feed() {
         {open && (
           <Sheet title="Meme categories" close={() => show(false)}>
             <View style={[s.row, { flexWrap: "wrap" }]}>
-              {["All", ...new Set(memes.flatMap((m) => m.tags))].map((tag) => (
+              {filters.map((tag) => (
                 <Button
                   key={tag}
                   onPress={() => {
