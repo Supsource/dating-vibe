@@ -5,6 +5,8 @@
   "main": "expo-router/entry",
   "scripts": {
     "start": "expo start",
+    "admin": "npm --prefix admin start",
+    "backend": "npm --prefix server start",
     "web": "expo start --web",
     "typecheck": "tsc --noEmit"
   },
