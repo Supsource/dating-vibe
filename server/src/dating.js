@@ -61,6 +61,16 @@ export async function search(tx, uid) {
   return { room: await pair(tx, uid, true) };
 }
 export async function react(tx, uid, { meme, like }) {
+  requireThat(
+    (
+      await tx.query(
+        "select id from giggle.memes where id=$1 and asset is not null and not removed",
+        [meme],
+      )
+    ).rows.length,
+    400,
+    "Meme unavailable",
+  );
   await lock(tx);
   const { rows } = await tx.query(
     "insert into giggle.reactions(uid,meme,liked) values($1,$2,$3) on conflict do nothing returning seq",
@@ -73,7 +83,7 @@ export async function react(tx, uid, { meme, like }) {
 export async function undo(tx, uid, stream) {
   await lock(tx);
   const { rows } = await tx.query(
-    "select seq from giggle.reactions where uid=$1 order by seq desc limit 1",
+    "select seq from giggle.reactions join giggle.memes on meme=id where asset is not null and not removed and uid=$1 order by seq desc limit 1",
     [uid],
   );
   if (!rows.length) return;
@@ -134,7 +144,7 @@ export async function send(tx, uid, id, body) {
   }
   if (meme !== undefined) {
     const liked = await tx.query(
-      "select from giggle.reactions where uid=$1 and meme=$2 and liked",
+      "select from giggle.reactions join giggle.memes on meme=id where asset is not null and not removed and uid=$1 and meme=$2 and liked",
       [uid, meme],
     );
     requireThat(liked.rows.length, 403, "Only liked memes can be shared");
