@@ -1,3 +1,4 @@
+import {AppViewport} from "@/components/Viewport"
 import { Stack } from "expo-router";
 import { useFonts } from "expo-font";
 import { useEffect, useState } from "react";
@@ -19,10 +20,11 @@ export default function Root() {
   }, []);
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
-      <SafeAreaView style={{ flex: 1, backgroundColor: "white" }}>
+      <AppViewport>
         <StatusBar style="dark" />
         {ready && (loaded || error) ? (
           <Stack
+ screenLayout={({children})=><SafeAreaView style={{flex:1,backgroundColor:"white"}}>{children}</SafeAreaView>}
             screenOptions={{
               headerShown: false,
               animation: reduce ? "none" : "fade",
@@ -32,7 +34,7 @@ export default function Root() {
         ) : (
           <LoadingState />
         )}
-      </SafeAreaView>
+      </AppViewport>
     </GestureHandlerRootView>
   );
 }
