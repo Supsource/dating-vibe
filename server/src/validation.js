@@ -45,6 +45,8 @@ export const reaction = z.strictObject({ meme, like: z.boolean() });
 export const message = z
   .strictObject({
     text: z.string().trim().max(2000),
+    attachment: z.uuid().optional(),
+    quoted: z.int().positive().optional(),
     meme: meme.optional(),
     reply: z
       .discriminatedUnion("kind", [
@@ -56,6 +58,7 @@ export const message = z
       ])
       .optional(),
   })
+  .refine((v) => !v.attachment || (!v.reply && v.meme === undefined))
   .refine((v) => (v.meme === undefined ? !!v.text : !v.reply));
 export const safety = z
   .strictObject({
