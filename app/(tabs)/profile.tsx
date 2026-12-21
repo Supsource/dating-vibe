@@ -1,3 +1,9 @@
+import { Image } from "expo-image";
+import { useState } from "react";
+import { ScrollView } from "react-native";
+import I from "@expo/vector-icons/Ionicons";
+import { photoSource, VoicePlayer } from "@/components/ProfileMedia";
+import { PromptCard } from "@/components/ProfilePrompts";
 import { View } from "react-native";
 import { router } from "expo-router";
 import { useApp, liked } from "@/store";
@@ -6,29 +12,147 @@ import {
   s,
   c,
   T,
-  UserAvatar,
+  Button,
+  Sheet,
   Page,
   PrimaryButton,
   Circle,
   EmptyState,
 } from "@/components/ui";
 function ProfileCard({ type }: { type: string }) {
-  const p = useApp((s) => s.profile);
+  const { profile: p, photos, voice, answers } = useApp();
+  const [index, set] = useState(0);
+  const [preview, show] = useState(false);
+  const selected = Math.min(index, photos.length - 1);
   return (
-    <View style={[s.center, { gap: 9 }]}>
-      <UserAvatar id={0} size={108} />
-      <T b size={26}>
-        {p.name}, {p.age}
+    <>
+      <View style={[s.row, { justifyContent: "space-between" }]}>
+        <View style={{ flex: 1 }}>
+          <T b size={28}>
+            {p.name}, {p.age}
+          </T>
+          {!!p.location && <T color={c.grey}>{p.location}</T>}
+        </View>
+        <Button
+          style={{
+            paddingHorizontal: 18,
+            paddingVertical: 12,
+            borderRadius: 28,
+            backgroundColor: c.ink,
+          }}
+          onPress={() => router.push("/profile/edit")}
+        >
+          <T b size={14} color="white">
+            Edit profile
+          </T>
+        </Button>
+      </View>
+      <Button
+        label="View full photo"
+        onPress={() => show(true)}
+        style={{
+          width: "100%",
+          aspectRatio: 1.1,
+          borderRadius: 24,
+          overflow: "hidden",
+        }}
+      >
+        <Image
+          source={photoSource(photos[selected])}
+          style={{ width: "100%", height: "100%" }}
+        />
+        <View
+          style={{
+            position: "absolute",
+            bottom: 15,
+            left: 16,
+            paddingHorizontal: 13,
+            paddingVertical: 7,
+            backgroundColor: "#fffffff0",
+            borderRadius: 24,
+          }}
+        >
+          <T b size={14}>
+            {type}
+          </T>
+        </View>
+      </Button>
+      {preview && (
+        <Sheet
+          title={"Photo " + (selected + 1) + " of " + photos.length}
+          close={() => show(false)}
+        >
+          <Image
+            source={photoSource(photos[selected])}
+            style={{ width: "100%", aspectRatio: 0.85 }}
+            contentFit="contain"
+          />
+          {photos.length > 1 && (
+            <PrimaryButton
+              title="Next photo"
+              onPress={() => set((selected + 1) % photos.length)}
+            />
+          )}
+        </Sheet>
+      )}
+      {photos.length > 1 && (
+        <ScrollView horizontal contentContainerStyle={{ gap: 9 }}>
+          {photos.map((uri, i) => (
+            <Button
+              key={i}
+              label={"View photo " + (i + 1)}
+              onPress={() => set(i)}
+              style={{
+                padding: 2,
+                borderRadius: 16,
+                borderWidth: 2,
+                borderColor: selected === i ? c.pink : "transparent",
+              }}
+            >
+              <Image
+                source={photoSource(uri)}
+                style={{ width: 58, height: 64, borderRadius: 12 }}
+              />
+            </Button>
+          ))}
+        </ScrollView>
+      )}
+      {!!p.bio && <T size={19}>{p.bio}</T>}
+      {(
+        [
+          [
+            "briefcase-outline",
+            [p.job, p.workplace].filter(Boolean).join(" at "),
+          ],
+          ["school-outline", p.school],
+          ["heart-outline", p.interests],
+        ] as const
+      ).map(([icon, text]) =>
+        text ? (
+          <View key={icon} style={s.row}>
+            <I name={icon} size={21} />
+            <T style={{ flex: 1 }}>{text}</T>
+          </View>
+        ) : null,
+      )}
+      {voice ? (
+        <VoicePlayer key={voice} uri={voice} />
+      ) : (
+        <Button
+          style={[s.row, s.tile]}
+          onPress={() => router.push("/profile/edit")}
+        >
+          <I name="mic-outline" size={22} color={c.pink} />
+          <T b>Add a voice intro</T>
+        </Button>
+      )}
+      {answers.map((item) => (
+        <PromptCard key={item.question} item={item} />
+      ))}
+      <T b size={22}>
+        Humour stats
       </T>
-      <T color={c.grey}>{p.location}</T>
-      <T center>{p.bio}</T>
-      <T center color={c.grey}>
-        {p.interests}
-      </T>
-      <T b size={18} color="#c82750">
-        {type}
-      </T>
-    </View>
+    </>
   );
 }
 export default function Profile() {
@@ -52,10 +176,6 @@ export default function Profile() {
     >
       <ProfileCard
         type={sorted.length ? sorted[0][0] + " enthusiast" : "Humour explorer"}
-      />
-      <PrimaryButton
-        title="Edit profile"
-        onPress={() => router.push("/profile/edit")}
       />
       <View style={[s.tile, s.row, { justifyContent: "space-around" }]}>
         {["Liked", "Viewed", "Matches"].map((t, i) => (
