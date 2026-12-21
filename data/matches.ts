@@ -107,7 +107,20 @@ const details = [
 ];
 export type ProfileReply =
   { kind: "photo"; index: number } | { kind: "prompt"; item: Prompt };
+export const liveProfiles: Record<
+  number,
+  (typeof people)[number] & {
+    location: string;
+    job: string;
+    school: string;
+    bio: string;
+    photos: string[];
+    voice: string;
+    prompts: Prompt[];
+  }
+> = {};
 export function matchProfile(id: number) {
+  if (liveProfiles[id]) return liveProfiles[id];
   const [location, school, job, bio] = details[id - 1];
   return {
     ...people[id],
