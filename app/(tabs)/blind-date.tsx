@@ -4,8 +4,8 @@ import { useState, useEffect } from "react";
 import { View, ScrollView, ActivityIndicator } from "react-native";
 import Animated, { ZoomIn, useReducedMotion } from "react-native-reanimated";
 import I from "@expo/vector-icons/Ionicons";
-import { rank, liked, useApp, patch, useTyping } from "@/store";
-import { people, memes } from "@/data";
+import { rank, useApp, patch, useTyping } from "@/store";
+import { people } from "@/data";
 import {
   s,
   c,
@@ -93,10 +93,9 @@ export default function Blind() {
           set("reveal");
           return;
         }
-        const found = rank(
-          [10, 11, 9, 8],
-          liked().flatMap((n) => memes[n].tags),
-        ).find((i) => !state.matches.includes(i));
+        const found = rank([10, 11, 9, 8]).find(
+          (i) => !state.matches.includes(i),
+        );
         if (!found || !state.visible) {
           set("empty");
           return;
