@@ -6,6 +6,14 @@ export const useApp = create<typeof initial>()(
   persist(() => initial, {
     name: "giggle-v1",
     storage: createJSONStorage(() => AsyncStorage),
+    merge: (persisted, current) => {
+      const saved = persisted as Partial<typeof initial> | undefined;
+      return {
+        ...current,
+        ...saved,
+        profile: { ...current.profile, ...saved?.profile },
+      };
+    },
     skipHydration: true,
   }),
 );
@@ -56,7 +64,12 @@ export function shared(id: number) {
   return h ? memes[h.id].tags : people[id].favourites;
 }
 export const useTyping = create<Record<number, boolean>>(() => ({}));
-export function send(id: number, text: string, meme?: number) {
+export function send(
+  id: number,
+  text: string,
+  meme?: number,
+  reply?: Message["reply"],
+) {
   const message = (mine: boolean, text: string, meme?: number): Message => ({
     mine,
     text,
@@ -69,7 +82,7 @@ export function send(id: number, text: string, meme?: number) {
   });
   const thread = [
     ...(useApp.getState().threads[id] || []),
-    message(true, text, meme),
+    { ...message(true, text, meme), reply },
   ];
   patch((s) => ({ threads: { ...s.threads, [id]: thread } }));
   useTyping.setState({ [id]: true });
