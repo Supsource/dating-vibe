@@ -123,7 +123,6 @@ export const memes: Card[] = [
   ["My alarm and I are in a toxic relationship", "Relatable", "Chaos"],
 ].map(([caption, ...tags], id) => ({ id, caption, tags, image: pics[id] }));
 // Keep IDs stable for saved likes, matches and chat attachments.
-export const feedOrder: number[] = [];
 for (let n = 0; n < 10000; n++) {
   const r = Math.floor(n / 20),
     idx = ((n % 20) * 7 + r * 3) % 20;
@@ -135,11 +134,15 @@ for (let n = 0; n < 10000; n++) {
     prop: [...theme.icons][(r + idx) % 7],
     tags: theme.tags,
   });
-  feedOrder.push(n + 20);
-  if (n % 15 === 14 && n < 300) feedOrder.push(Math.floor(n / 15));
 }
 export const filters = ["All", ...new Set(memes.flatMap((m) => m.tags))];
 export type Message = {
+  id?: number;
+  attachment?: string;
+  kind?: "voice" | "photo";
+  quote?: { mine: boolean; text: string; id?: number };
+  myReaction?: string;
+  theirReaction?: string;
   mine: boolean;
   text: string;
   time: string;
