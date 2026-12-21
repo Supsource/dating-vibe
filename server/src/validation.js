@@ -1,3 +1,4 @@
+import { genders, categories } from "../../utils/onboarding.ts";
 import { z } from "zod";
 export function requireThat(ok, status = 400, message = "Invalid request") {
   if (!ok) throw Object.assign(new Error(message), { http: status });
@@ -11,8 +12,16 @@ const prompt = z.strictObject({
   question: short.min(1),
   answer: z.string().trim().min(1).max(180),
 });
-const meme = z.int().min(0).max(10019);
+const meme = z.int().min(0).max(2147483647);
 export const profile = z.strictObject({
+  onboarding: z
+    .strictObject({
+      gender: z.enum(genders),
+      birthDate: z.iso.date(),
+      phone: z.string().regex(/^\+?[0-9]{7,15}$/),
+      categories: z.array(z.enum(categories)).min(1).max(categories.length),
+    })
+    .optional(),
   name: short.min(1),
   age,
   bio: z.string().trim().max(200),
