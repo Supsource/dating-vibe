@@ -21,6 +21,7 @@ export const useApp = create<typeof initial>()(
       return {
         ...current,
         ...saved,
+        history: [],
         profile: { ...current.profile, ...saved?.profile },
       };
     },
