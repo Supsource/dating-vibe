@@ -1,3 +1,5 @@
+import { live, mutate } from "@/store/live";
+import { logout } from "@/components/Account";
 import { View, Switch } from "react-native";
 import { router } from "expo-router";
 import { useState } from "react";
@@ -39,7 +41,8 @@ export default function Settings() {
             accessibilityLabel={rows[k]}
             value={state[k]}
             onValueChange={(v) => {
-              patch({ [k]: v });
+              if (live) void mutate("/settings", { [k]: v }, "PATCH");
+              else patch({ [k]: v });
             }}
           />
         </View>
@@ -47,7 +50,11 @@ export default function Settings() {
       <T b size={21}>
         Block & report
       </T>
-      <T color={c.grey}>Reports are saved on this device only.</T>
+      <T color={c.grey}>
+        {live
+          ? "Reports go to the moderation queue."
+          : "Reports are saved on this device only."}
+      </T>
       {[...new Set([...matches, ...blocked, date])].filter(Boolean).map((i) => (
         <View key={i} style={s.row}>
           <UserAvatar id={i} hidden={i === date && !state.revealed} />
@@ -60,11 +67,15 @@ export default function Settings() {
           <Button
             style={{ paddingVertical: 14 }}
             onPress={() =>
-              patch({
-                blocked: blocked.includes(i)
-                  ? blocked.filter((n) => n !== i)
-                  : [...blocked, i],
-              })
+              live
+                ? void mutate("/rooms/" + i + "/safety", {
+                    blocked: !blocked.includes(i),
+                  })
+                : patch({
+                    blocked: blocked.includes(i)
+                      ? blocked.filter((n) => n !== i)
+                      : [...blocked, i],
+                  })
             }
           >
             <T size={14} color="#ba2348">
@@ -82,12 +93,23 @@ export default function Settings() {
               key={reason}
               title={reason}
               onPress={() => {
-                patch({ reports: { ...reports, [id]: reason } });
+                if (live)
+                  void mutate("/rooms/" + id + "/safety", { report: reason });
+                else patch({ reports: { ...reports, [id]: reason } });
                 set(0);
               }}
             />
           ))}
         </Sheet>
+      )}
+      {live && (
+        <PrimaryButton
+          title="Sign out"
+          onPress={() => {
+            router.replace("/");
+            void logout();
+          }}
+        />
       )}
     </Page>
   );
