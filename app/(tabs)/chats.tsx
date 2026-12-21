@@ -3,7 +3,7 @@ import { MatchProfile } from "@/components/MatchProfile";
 import { useState } from "react";
 import { View, TextInput, FlatList, Keyboard } from "react-native";
 import { router } from "expo-router";
-import { useApp } from "@/store";
+import { compatibility, useApp } from "@/store";
 import { people } from "@/data";
 import {
   s,
@@ -38,10 +38,13 @@ function ChatListItem({
             onPress={profile}
             style={{ alignItems: "flex-start", flex: 1 }}
           >
-            <T b size={18}>
+            <T b size={18} numberOfLines={1}>
               {people[id].name}
             </T>
           </Button>
+          <T b color="#b52250" size={13}>
+            {compatibility(id).score}%
+          </T>
           <T color={c.grey} size={12}>
             {last.time}
           </T>
@@ -165,6 +168,9 @@ export default function Chats() {
                         >
                           <UserAvatar id={i} online={activity} size={62} />
                           <T size={14}>{people[i].name}</T>
+                          <T b color="#b52250" size={12}>
+                            {compatibility(i).score}% match
+                          </T>
                         </Button>
                       )}
                     />
