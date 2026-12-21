@@ -1,14 +1,13 @@
 import { readFile } from "node:fs/promises";
 import pg from "pg";
-export const migration = () =>
+const sql = (name) =>
   readFile(
-    new URL(
-      "../../supabase/migrations/202612190001_giggle.sql",
-      import.meta.url,
-    ),
+    new URL("../../supabase/migrations/" + name, import.meta.url),
     "utf8",
   );
-
+export const catalogMigration = () => sql("202612210001_catalog.sql");
+export const migration = async () =>
+  (await sql("202612190001_giggle.sql")) + "\n" + (await catalogMigration());
 export function postgres(url) {
   if (!url) throw Error("DATABASE_URL required");
   const pool = new pg.Pool({
