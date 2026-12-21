@@ -1,0 +1,41 @@
+-- Original Giggle captions. IDs 0-19 remain bundled in the original app.
+create table giggle.memes (
+ id integer primary key check(id>=0),
+ caption text,
+ punchline text,
+ tags text[],
+ prop text,
+ unique(caption,punchline),
+ check(id<20 or (caption is not null and punchline is not null
+    and tags is not null and cardinality(tags)=2 and char_length(prop)=1 and prop is not null))
+);
+alter table giggle.memes enable row level security;
+insert into giggle.memes(id) select generate_series(0,19);
+
+-- Rotate the order of themes every round. Moving the punchline one step
+-- every 100 rounds breaks the common factor of 20 and 25.
+with themes as (
+ select (ordinality-1)::int as idx, value as theme
+ from jsonb_array_elements($sets$/*DECK*/$sets$::jsonb) with ordinality
+), slots as (
+ select n, n/20 as r, (n%20*7+n/20*3)%20 as idx
+ from generate_series(0,9999) n
+)
+insert into giggle.memes(id,caption,punchline,tags,prop)
+select n+20, theme->'first'->>((r+idx*3)%20),
+       theme->'last'->>((r+r/100+idx*11)%25),
+       array[theme->'tags'->>0,theme->'tags'->>1],
+       substr(theme->>'icons',(r+idx)%7+1,1)
+from slots join themes using(idx) order by n;
+
+alter table giggle.reactions drop constraint reactions_meme_check,
+ add constraint reactions_catalog_fk foreign key(meme) references giggle.memes(id);
+alter table giggle.messages drop constraint messages_meme_check,
+ add constraint messages_catalog_fk foreign key(meme) references giggle.memes(id);
+do $$
+begin
+ if exists(select from pg_roles where rolname='giggle_api') then
+   grant select on giggle.memes to giggle_api;
+   create policy catalog_read on giggle.memes for select to giggle_api using(true);
+ end if;
+end $$;
