@@ -1,6 +1,7 @@
+import {KeyboardFrame,scrollProps} from "@/components/Viewport"
 import { MatchProfile } from "@/components/MatchProfile";
 import { useState } from "react";
-import { View, TextInput, ScrollView } from "react-native";
+import { View, TextInput, FlatList, Keyboard } from "react-native";
 import { router } from "expo-router";
 import { useApp } from "@/store";
 import { people } from "@/data";
@@ -98,7 +99,9 @@ export default function Chats() {
           (threads[b].at(-1)?.sentAt || 0) - (threads[a].at(-1)?.sentAt || 0) ||
           a - b,
       );
+  function viewProfile(id:number){Keyboard.dismiss();show(id)}
   function open(id: number) {
+ Keyboard.dismiss()
     if (wide) set(id);
     else router.push(("/chat/" + id) as any);
   }
@@ -112,61 +115,23 @@ export default function Chats() {
         flexDirection: "row",
       }}
     >
-      <ScrollView
-        style={{
-          flex: 1,
-          maxWidth: wide ? 420 : undefined,
-          borderRightWidth: wide ? 1 : 0,
-          borderColor: c.line,
-        }}
-        contentContainerStyle={s.page}
-      >
-        <ScreenHeader title="Chats" />
-        <TextInput
-          accessibilityLabel="Search conversations"
-          placeholder="Search conversations"
-          style={s.field}
-          value={q}
-          onChangeText={search}
-        />
-        <T b size={19}>
-          Recent matches
-        </T>
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={{ gap: 18 }}
-        >
-          {ids.map((i) => (
-            <Button
-              key={i}
-              style={{ gap: 6 }}
-              label={"View " + people[i].name + " profile"}
-              onPress={() => show(i)}
-            >
-              <UserAvatar id={i} online={activity} size={62} />
-              <T size={14}>{people[i].name}</T>
-            </Button>
-          ))}
-        </ScrollView>
-        <T b size={19}>
-          Messages
-        </T>
-        {list.length ? (
-          list.map((id) => (
-            <ChatListItem
-              key={id}
-              id={id}
-              profile={() => show(id)}
-              open={() => open(id)}
-            />
-          ))
-        ) : (
-          <EmptyState
-            text={q ? "No conversations found" : "Say hi to a match!"}
-          />
-        )}
-      </ScrollView>
+<KeyboardFrame style={{width:wide?420:"100%",borderRightWidth:wide?1:0,borderColor:c.line}}>
+ <View style={[s.page,{paddingBottom:12}]}>
+ <ScreenHeader title="Chats"/>
+ <TextInput accessibilityLabel="Search conversations" placeholder="Search conversations" style={s.field} value={q} onChangeText={search} returnKeyType="search"/>
+ </View>
+ <FlatList {...scrollProps} style={{flex:1}} data={list} keyExtractor={String}
+ contentContainerStyle={[s.page,{paddingTop:4}]}
+ ListHeaderComponent={<View style={{gap:c.gap}}>
+ {!!ids.length&&<><T b size={19}>Recent matches</T>
+ <FlatList {...scrollProps} horizontal showsHorizontalScrollIndicator={false} data={ids} keyExtractor={String} contentContainerStyle={{gap:18}} renderItem={({item:i})=>(
+ <Button style={{gap:6}} label={"View "+people[i].name+" profile"} onPress={()=>viewProfile(i)}>
+ <UserAvatar id={i} online={activity} size={62}/><T size={14}>{people[i].name}</T></Button>)}/></>}
+ <T b size={19}>Messages</T></View>}
+ renderItem={({item:id})=><ChatListItem id={id} profile={()=>viewProfile(id)} open={()=>open(id)}/>}
+ ListEmptyComponent={<EmptyState text={q?"No conversations found":"Say hi to a match!"}/>}
+ />
+ </KeyboardFrame>
       {!!view && (
         <MatchProfile id={view} close={() => show(0)} chat={() => open(view)} />
       )}
