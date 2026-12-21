@@ -123,7 +123,13 @@ export function PhotoGrid({
     </>
   );
 }
-export function VoicePlayer({ uri }: { uri: string | number }) {
+export function VoicePlayer({
+  uri,
+  note = false,
+}: {
+  uri: string | number;
+  note?: boolean;
+}) {
   const player = useAudioPlayer(uri),
     status = useAudioPlayerStatus(player),
     focused = useIsFocused();
@@ -139,7 +145,10 @@ export function VoicePlayer({ uri }: { uri: string | number }) {
       ]}
     >
       <Circle
-        label={status.playing ? "Pause intro" : "Play intro"}
+        label={
+          (status.playing ? "Pause " : "Play ") +
+          (note ? "voice note" : "intro")
+        }
         icon={status.playing ? "pause" : "play"}
         bg={c.pink}
         color="white"
@@ -151,7 +160,7 @@ export function VoicePlayer({ uri }: { uri: string | number }) {
         }}
       />
       <View style={{ flex: 1, gap: 5 }}>
-        <T b>Voice intro</T>
+        <T b>{note ? "Voice note" : "Voice intro"}</T>
         <View
           style={{ height: 4, backgroundColor: "#edced7", borderRadius: 4 }}
         >
@@ -172,7 +181,9 @@ export function VoiceEditor({
   uri,
   change,
   lock,
+  note = false,
 }: {
+  note?: boolean;
   uri: string;
   change: (v: string) => void;
   lock: (v: boolean) => void;
@@ -247,13 +258,19 @@ export function VoiceEditor({
   }
   return (
     <>
-      <T b size={20}>
-        Voice intro
-      </T>
+      {!note && (
+        <T b size={20}>
+          Voice intro
+        </T>
+      )}
       <T size={14} color={c.grey}>
-        Tell the story behind your favourite inside joke. Up to 30 seconds.
+        {note
+          ? "Record up to 30 seconds. Preview before sending."
+          : "Tell the story behind your favourite inside joke. Up to 30 seconds."}
       </T>
-      {seconds < 0 && !!uri && !busy && <VoicePlayer key={uri} uri={uri} />}
+      {seconds < 0 && !!uri && !busy && (
+        <VoicePlayer note={note} key={uri} uri={uri} />
+      )}
       <PrimaryButton
         light={seconds < 0}
         disabled={busy}
@@ -264,13 +281,15 @@ export function VoiceEditor({
               ? "Stop recording · " + seconds + "s"
               : uri
                 ? "Record again"
-                : "Record voice intro"
+                : note
+                  ? "Record voice note"
+                  : "Record voice intro"
         }
         onPress={seconds >= 0 ? stop : start}
       />
       {seconds < 0 && !!uri && !busy && (
         <Button onPress={() => change("")}>
-          <T color="#bb2147">Remove intro</T>
+          <T color="#bb2147">{note ? "Discard" : "Remove intro"}</T>
         </Button>
       )}
       {!!error && <T color="#bb2147">{error}</T>}
