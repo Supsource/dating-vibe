@@ -19,8 +19,11 @@ For web, run `npx expo start --web`. The desktop navigation moves to the top and
 
 - Drag a card past 23% of its width or use the cross and heart. The middle button undoes the most recent reaction. Open the sliders to filter by category.
 - Every second like can trigger a match while candidates remain. The app ranks eligible profiles by tag overlap. Undo keeps matches with existing conversations.
+- Tap a match’s name or portrait in Chats to open their profile. Scroll for three photos, two prompts and a synthetic voice intro. Reply to a photo or prompt to share it with your message. Tap the message preview to open a conversation directly.
 - Open Chats to search by name, send a message or share a liked meme. Replies are scripted with a short delay.
 - Start a blind date, send an icebreaker and request a reveal. The second person's consent is simulated. Continuing after reveal adds the conversation to Chats. Ending a date removes that date and its thread.
+- In Profile → Edit profile, choose up to eight photos, set the cover, and add education, work and up to three prompts. Record a voice intro of up to 30 seconds with microphone permission. Browser recording requires HTTPS or localhost. Save changes to keep edits on this device.
+- Use the conversation starters button in a named chat to quote a profile answer and add your own reply before sending.
 - Profile includes a liked gallery and a breakdown of the two tags per liked meme. Settings controls age, distance, discovery, online indicators and in-app alerts. Blocks hide conversations. Reports stay on the device.
 
 Zustand persists state under `giggle-v1` using AsyncStorage. Clear site or app data to reset the demo. In-flight timers and temporary UI panels reset on reload.
