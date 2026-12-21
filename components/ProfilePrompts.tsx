@@ -1,3 +1,4 @@
+import { liveProfiles } from "@/data/matches";
 import { useState } from "react";
 import { View, TextInput } from "react-native";
 import { Prompt, questions, matchPrompts } from "@/data/profile";
@@ -98,6 +99,8 @@ export function Starters({
   choose: (text: string) => void;
 }) {
   const [open, set] = useState(false);
+  const starters = liveProfiles[id]?.prompts ?? matchPrompts(id);
+  if (!starters.length) return null;
   return (
     <>
       <Circle
@@ -108,7 +111,7 @@ export function Starters({
       {open && (
         <Sheet title="Break the ice" close={() => set(false)}>
           <T color={c.grey}>Tap a profile answer to start a reply.</T>
-          {matchPrompts(id).map((item) => (
+          {starters.map((item) => (
             <Button
               key={item.question}
               onPress={() => {
