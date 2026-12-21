@@ -1,3 +1,4 @@
+import { examples } from "./profile";
 const photos = [
   require("../assets/images/0.jpg"),
   require("../assets/images/1.jpg"),
@@ -118,6 +119,7 @@ export type Message = {
   time: string;
   sentAt?: number;
   meme?: number;
+  reply?: import("./matches").ProfileReply;
 };
 export const threads: Record<number, Message[]> = {};
 [
@@ -159,11 +161,17 @@ export const prompts = [
   "Your biggest green flag?",
 ];
 export const initial = {
+  photos: ["default"],
+  voice: "",
+  answers: [examples[0], examples[1]],
   profile: {
     name: "Alex",
     age: "25",
     bio: "Here for bad puns and good coffee.",
     location: "Bengaluru",
+    school: "",
+    job: "",
+    workplace: "",
     interests: "Photography, indie music, dogs",
   },
   preferences: { min: "21", max: "32", distance: "30" },
