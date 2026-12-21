@@ -20,16 +20,36 @@ export function nextCards(
   history: Reaction[],
   account: string,
   filter = "All",
+  pinned: number[] = [],
+  categories: string[] = [],
 ) {
+  const byId = new Map(cards.map((card) => [card.id, card]));
   const seen = new Set(history.map((h) => h.id));
   const recent = new Set<string>();
   const scores = new Map<string, number>();
+  for (const tag of categories)
+    scores.set(tag, 3 * Math.exp(-history.length / 40));
   const last = history.at(-1);
   const random = randomFor(JSON.stringify([account, history.length, last?.id]));
+  const front: number[] = [];
+  for (const id of pinned) {
+    const card = byId.get(id);
+    if (
+      !card ||
+      seen.has(id) ||
+      (filter !== "All" && !card.tags.includes(filter))
+    )
+      continue;
+    front.push(id);
+    seen.add(id);
+    recent.add(card.caption);
+    if (card.punchline) recent.add(card.punchline);
+    if (front.length === 3) return front;
+  }
   // Recent swipes have more influence when tastes change.
   for (let i = history.length - 1; i >= 0; i--) {
     const h = history[i],
-      card = cards[h.id];
+      card = byId.get(h.id);
     if (!card) continue;
     const age = history.length - 1 - i;
     if (age < 80) {
@@ -64,5 +84,51 @@ export function nextCards(
     top.splice(i, 0, { id: card.id, rank });
     if (top.length > 3) top.pop();
   }
-  return top.map((m) => m.id);
+  return [...front, ...top.map((m) => m.id)].slice(0, 3);
+}
+
+type Deck = {
+  cards: Meme[];
+  account: string;
+  filter: string;
+  history: Reaction[];
+  ids: number[];
+};
+
+// Promote the card the user actually saw during the gesture. Only unseen
+// positions behind it should be affected by the newly recorded preference.
+export function updateDeck(
+  cards: Meme[],
+  history: Reaction[],
+  account: string,
+  filter: string,
+  previous?: Deck,
+  categories: string[] = [],
+): Deck {
+  const pinned: number[] = [];
+  if (previous?.account === account && previous.filter === filter) {
+    const before = previous.history;
+    const unchanged =
+      history.length === before.length &&
+      history.every(
+        (h, i) => h.id === before[i].id && h.like === before[i].like,
+      );
+    if (unchanged && previous.cards === cards) return previous;
+    if (history.length < before.length) {
+      pinned.push(
+        ...before
+          .slice(history.length)
+          .reverse()
+          .map((h) => h.id),
+      );
+    }
+    pinned.push(...previous.ids.slice(0, 2));
+  }
+  return {
+    cards,
+    account,
+    filter,
+    history,
+    ids: nextCards(cards, history, account, filter, pinned, categories),
+  };
 }
