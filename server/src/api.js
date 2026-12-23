@@ -148,7 +148,9 @@ export function build({
       route("POST", "/reactions", (tx, uid, b) =>
         react(tx, uid, v.reaction.parse(b)),
       );
-      route("DELETE", "/reactions/latest", (tx, uid) => undo(tx, uid, stream));
+      route("DELETE", "/reactions/latest", (tx, uid, body) =>
+        undo(tx, uid, stream, body?.meme),
+      );
       route("POST", "/blind", search);
       route("DELETE", "/blind", async (tx, uid) => {
         await lock(tx);
