@@ -80,13 +80,18 @@ export async function react(tx, uid, { meme, like }) {
     room: rows.length ? await pair(tx, uid, false, rows[0].seq) : null,
   };
 }
-export async function undo(tx, uid, stream) {
+export async function undo(tx, uid, stream, expected) {
   await lock(tx);
   const { rows } = await tx.query(
-    "select seq from giggle.reactions join giggle.memes on meme=id where asset is not null and not removed and uid=$1 order by seq desc limit 1",
+    "select seq,meme from giggle.reactions join giggle.memes on meme=id where asset is not null and not removed and uid=$1 order by seq desc limit 1",
     [uid],
   );
   if (!rows.length) return;
+  requireThat(
+    expected === undefined || rows[0].meme === expected,
+    409,
+    "Swipe history changed. Please try again.",
+  );
   const seq = rows[0].seq;
   const removed = await tx.query(
     "delete from giggle.rooms r where cause=$1 and not exists(select from giggle.messages where room=r.id) and not exists(select from giggle.safety where room=r.id) returning *",
