@@ -1,3 +1,4 @@
+import { ReactionQueue, type Change } from "@/utils/reactions";
 import Constants from "expo-constants";
 import { create } from "zustand";
 import { Platform } from "react-native";
@@ -81,6 +82,7 @@ export function connect(
   set: typeof apply,
 ) {
   epoch++;
+  writes = newQueue();
   connection.setState({ feedKey });
   getToken = token;
   apply = set;
@@ -88,6 +90,7 @@ export function connect(
 }
 export function disconnect() {
   epoch++;
+  writes = newQueue();
   getToken = undefined;
   mediaIds.clear();
   for (const id of Object.keys(liveProfiles)) delete liveProfiles[+id];
@@ -101,12 +104,18 @@ export function disconnect() {
     searching: false,
   });
 }
-export async function request(path: string, method = "GET", data?: unknown) {
+export async function request(
+  path: string,
+  method = "GET",
+  data?: unknown,
+  signal?: AbortSignal,
+) {
   const token = await getToken?.();
   if (!token) throw Error("Please sign in again.");
   const file = data instanceof ArrayBuffer;
   const response = await fetch(base + "/v1" + path, {
     method,
+    signal,
     headers: {
       Authorization: "Bearer " + token,
       ...(data === undefined
@@ -143,7 +152,48 @@ async function loadCatalog(revision: number, session: number) {
   loaded = revision;
   expires = Date.now() + 180000;
 }
+function newQueue() {
+  const session = epoch;
+  return new ReactionQueue(
+    () => {
+      if (session === epoch) void refresh();
+    },
+    (e) => {
+      if (session === epoch) fail(e);
+    },
+  );
+}
+let writes = newQueue();
+export function saveSwipe(change: Change, match?: (room: number) => void) {
+  const session = epoch;
+  writes.enqueue(change, async () => {
+    if (session !== epoch) return;
+    const { id: meme, like } = change;
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 15000);
+    try {
+      const result =
+        like === null
+          ? await request(
+              "/reactions/latest",
+              "DELETE",
+              { meme },
+              controller.signal,
+            )
+          : await request(
+              "/reactions",
+              "POST",
+              { meme, like },
+              controller.signal,
+            );
+      if (result?.room && match) return () => match(result.room);
+    } finally {
+      clearTimeout(timeout);
+    }
+  });
+}
 export async function refresh() {
+  const reconcile = writes.snapshot();
   const version = ++serial,
     session = epoch;
   try {
@@ -176,7 +226,7 @@ export async function refresh() {
       const { id, common, score, online, profile: p } = room;
       const favourites =
         room.tags ??
-        [...new Set(common.flatMap((i) => memes[i].tags))].slice(0, 2);
+        [...new Set(common.flatMap((i) => memes[i]?.tags ?? []))].slice(0, 2);
       people[id] = {
         id,
         name: p?.name ?? "Secret Toast",
@@ -226,6 +276,7 @@ export async function refresh() {
       reports,
       searching,
     } = state;
+    const merged = reconcile(history);
     apply({
       categories: state.categories ?? [],
       profile,
@@ -236,7 +287,7 @@ export async function refresh() {
       alerts,
       visible,
       activity,
-      history,
+      history: merged.history,
       blocked,
       reports,
       date,
@@ -245,6 +296,7 @@ export async function refresh() {
       threads,
       unread,
     });
+    merged.notify();
     connection.setState({ ready: true, setup: false, searching, requested });
   } catch (e) {
     if (epoch === session) fail(e);
