@@ -1,20 +1,22 @@
 import { updateDeck } from "@/utils/feed";
-import { connection, live, mutate } from "@/store/live";
+import { connection, live, saveSwipe } from "@/store/live";
 import { scrollProps } from "@/components/Viewport";
 import { scheduleOnRN } from "react-native-worklets";
 import {
+  ActivityIndicator,
   View,
   StyleSheet,
   useWindowDimensions,
   Platform,
   ScrollView,
 } from "react-native";
-import { useState } from "react";
+import { useState, useMemo, useCallback, useEffect } from "react";
 import { router } from "expo-router";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import Animated, {
   useAnimatedStyle,
-  useSharedValue,
+  makeMutable,
+  type SharedValue,
   withSpring,
   withTiming,
   ZoomIn,
@@ -22,7 +24,7 @@ import Animated, {
 } from "react-native-reanimated";
 import * as Haptics from "expo-haptics";
 import { MobileHeader } from "./_layout";
-import { MemeCard } from "@/components/Meme";
+import { FeedImage } from "@/components/FeedImage";
 import {
   c,
   s,
@@ -36,8 +38,8 @@ import {
   EmptyState,
   Button,
 } from "@/components/ui";
-import { filters, catalog, people } from "@/data";
-import { useApp, undo, swipe } from "@/store";
+import { filters, catalog, people, memes } from "@/data";
+import { useApp, undo, swipe, patch } from "@/store";
 function MatchModal({ id, close }: { id: number; close: () => void }) {
   const reduce = useReducedMotion();
   return (
@@ -63,35 +65,146 @@ function MatchModal({ id, close }: { id: number; close: () => void }) {
     </Sheet>
   );
 }
+// Keep each transform attached to the image it moves. Reusing the outgoing
+// card's animated style can move the incoming card off screen for a frame.
+function CardLayer({
+  depth,
+  x,
+  y,
+  w,
+  reduce,
+  children,
+}: React.PropsWithChildren<{
+  depth: number;
+  x: SharedValue<number>;
+  y: SharedValue<number>;
+  w: number;
+  reduce: boolean;
+}>) {
+  const like = useAnimatedStyle(() => ({ opacity: x.value / 85 })),
+    nope = useAnimatedStyle(() => ({ opacity: -x.value / 85 }));
+  const motion = useAnimatedStyle(() => {
+    const active = depth === 0;
+    const progress = depth === 1 ? Math.min(1, Math.abs(x.value) / w) : 0;
+    return {
+      opacity: depth > 1 ? 0 : 1,
+      transform: [
+        { translateX: active ? x.value : 0 },
+        { translateY: active ? y.value : 0 },
+        { rotate: active && !reduce ? x.value / 24 + "deg" : "0deg" },
+        { scale: active ? 1 : 0.965 + 0.035 * progress },
+      ],
+    };
+  });
+  return (
+    <Animated.View
+      style={[
+        StyleSheet.absoluteFill,
+        {
+          borderRadius: c.radius,
+          backgroundColor: "white",
+          overflow: "hidden",
+        },
+        depth === 0 && { boxShadow: c.shadow },
+        motion,
+      ]}
+    >
+      {children}
+      {depth === 0 &&
+        [like, nope].map((a, i) => (
+          <Animated.Text
+            key={i}
+            style={[
+              {
+                position: "absolute",
+                top: "32%",
+                left: i ? undefined : 25,
+                right: i ? 25 : undefined,
+                color: i ? "#e13448" : "#009961",
+                backgroundColor: "white",
+                fontFamily: "Bold",
+                padding: 12,
+                fontSize: 28,
+                borderRadius: 14,
+              },
+              a,
+            ]}
+          >
+            {i ? "NOPE" : "LIKE"}
+          </Animated.Text>
+        ))}
+    </Animated.View>
+  );
+}
 function SwipeableCardStack({
   ids,
   w,
   h,
   onMatch,
+  onFailed,
 }: {
   ids: number[];
   w: number;
   h: number;
   onMatch: (id: number) => void;
+  onFailed: (id: number) => void;
 }) {
-  const x = useSharedValue(0),
-    y = useSharedValue(0),
-    busy = useSharedValue(false),
-    reduce = useReducedMotion(),
-    screen = useWindowDimensions().width;
-  const commit = async (dir: number) => {
-    if (live) {
-      const result = await mutate("/reactions", {
-        meme: ids[0],
-        like: dir > 0,
-      });
-      if (result?.room && useApp.getState().matches.includes(result.room))
-        onMatch(result.room);
-      if (!useApp.getState().history.some((h) => h.id === ids[0])) {
-        busy.value = false;
-        x.value = 0;
-        y.value = 0;
+  const id = ids[0];
+  const [ready, setReady] = useState(() => new Set<number>());
+  const report = useCallback(
+    (card: number, status: "ready" | "removed" | "failed") => {
+      if (status === "failed") {
+        onFailed(card);
+        return;
       }
+      setReady((previous) => {
+        if (previous.has(card) === (status === "ready")) return previous;
+        const updated = new Set(previous);
+        if (status === "ready") updated.add(card);
+        else updated.delete(card);
+        return updated;
+      });
+    },
+    [onFailed],
+  );
+  // Require a displayed front and every available preview on first entry.
+  // After that only the visible pair gates the gesture, so the tail can refill.
+  const [warmed, warm] = useState(false);
+  const loaded = ids.filter((card) => ready.has(card)).length;
+  const full = loaded === ids.length;
+  useEffect(() => {
+    if (full) warm(true);
+  }, [full]);
+  const canSwipe =
+    (warmed || full) &&
+    ready.has(id) &&
+    (ids.length === 1 || ready.has(ids[1]));
+
+  const { x, y, busy } = useMemo(
+    () => ({ x: makeMutable(0), y: makeMutable(0), busy: makeMutable(false) }),
+    [id],
+  );
+  const reduce = useReducedMotion(),
+    screen = useWindowDimensions().width;
+  // Keep the outgoing keyed image mounted until its animation completes.
+  // The newly exposed card gets independent gesture values immediately.
+  const [leaving, setLeaving] = useState<
+    { card: number; x: typeof x; y: typeof y }[]
+  >([]);
+  const finish = useCallback((card: number) => {
+    setLeaving((old) => old.filter((item) => item.card !== card));
+  }, []);
+  const last = ids.length === 1;
+  const commit = (dir: number) => {
+    const { history } = useApp.getState();
+    if (history.some((h) => h.id === id)) return;
+    if (!last && !reduce) setLeaving((old) => [{ card: id, x, y }, ...old]);
+    if (live) {
+      const reaction = { id, like: dir > 0 };
+      saveSwipe(reaction, (room) => {
+        if (useApp.getState().matches.includes(room)) onMatch(room);
+      });
+      patch({ history: [...history, reaction] });
       return;
     }
     const match = swipe(ids[0], dir > 0);
@@ -100,51 +213,42 @@ function SwipeableCardStack({
   };
   function fly(dir: number) {
     "worklet";
-    if (busy.value) return;
+    if (!canSwipe || busy.value) return;
     busy.value = true;
+    if (!last) scheduleOnRN(commit, dir);
     x.value = withTiming(
       dir * (screen + w),
-      { duration: reduce ? 0 : 260 },
+      { duration: reduce ? 0 : 185 },
       (done) => {
-        if (done) scheduleOnRN(commit, dir);
+        if (last) {
+          if (done) scheduleOnRN(commit, dir);
+          else busy.value = false;
+        } else if (!reduce) scheduleOnRN(finish, id);
       },
     );
   }
   const pan = Gesture.Pan()
     .activeOffsetX([-6, 6])
     .onUpdate((e) => {
-      if (!busy.value) {
+      if (canSwipe && !busy.value) {
         x.value = e.translationX;
         y.value = e.translationY * 0.28;
       }
     })
     .onFinalize((e, ok) => {
       if (busy.value) return;
-      if (ok && Math.abs(x.value) > w * 0.23) fly(Math.sign(x.value));
+      if (canSwipe && ok && Math.abs(x.value) > w * 0.23)
+        fly(Math.sign(x.value));
       else {
         x.value = withSpring(0, { damping: 19 });
         y.value = withSpring(0);
       }
     });
-  const front = useAnimatedStyle(() => ({
-    transform: [
-      { translateX: x.value },
-      { translateY: y.value },
-      { rotate: reduce ? "0deg" : x.value / 24 + "deg" },
-    ],
-  }));
-  const next = useAnimatedStyle(() => {
-    const t = Math.min(1, Math.abs(x.value) / w);
-    return {
-      transform: [
-        { rotate: 5 * (1 - t) + "deg" },
-        { scale: 0.965 + 0.035 * t },
-      ],
-      opacity: t,
-    };
-  });
-  const like = useAnimatedStyle(() => ({ opacity: x.value / 85 })),
-    nope = useAnimatedStyle(() => ({ opacity: -x.value / 85 }));
+  const layers = ids.map((card, depth) => ({ card, depth, x, y })).reverse();
+  for (const item of leaving) {
+    if (!ids.includes(item.card) && memes[item.card])
+      layers.push({ ...item, depth: 0 });
+  }
   return (
     <>
       <View style={{ width: w, height: h }}>
@@ -167,48 +271,67 @@ function SwipeableCardStack({
               ]}
             />
           ))}
-        {ids.length > 1 && (
-          <Animated.View style={[StyleSheet.absoluteFill, next]}>
-            <MemeCard id={ids[1]} compact={w < 385} />
-          </Animated.View>
-        )}
         <GestureDetector gesture={pan} touchAction="pan-y">
-          <Animated.View
+          <View collapsable={false} style={StyleSheet.absoluteFill}>
+            {layers.map(({ card, depth, x, y }) => {
+              return (
+                <CardLayer
+                  key={card}
+                  depth={depth}
+                  x={x}
+                  y={y}
+                  w={w}
+                  reduce={reduce}
+                >
+                  <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+                    <FeedImage
+                      id={card}
+                      uri={memes[card].image}
+                      caption={memes[card].caption}
+                      report={report}
+                    />
+                  </View>
+                </CardLayer>
+              );
+            })}
+          </View>
+        </GestureDetector>
+        {!canSwipe && (
+          <View
+            pointerEvents="none"
             style={[
               StyleSheet.absoluteFill,
               {
-                boxShadow: c.shadow,
-                borderRadius: c.radius,
-                backgroundColor: "white",
+                alignItems: "center",
+                justifyContent: ready.has(id) ? "flex-end" : "center",
+                padding: 12,
               },
-              front,
             ]}
           >
-            <MemeCard id={ids[0]} compact={w < 385} />
-            {[like, nope].map((a, i) => (
-              <Animated.Text
-                key={i}
-                style={[
-                  {
-                    position: "absolute",
-                    top: "32%",
-                    left: i ? undefined : 25,
-                    right: i ? 25 : undefined,
-                    color: i ? "#e13448" : "#009961",
-                    backgroundColor: "white",
-                    fontFamily: "Bold",
-                    padding: 12,
-                    fontSize: 28,
-                    borderRadius: 14,
-                  },
-                  a,
-                ]}
-              >
-                {i ? "NOPE" : "LIKE"}
-              </Animated.Text>
-            ))}
-          </Animated.View>
-        </GestureDetector>
+            <View
+              style={[
+                s.row,
+                {
+                  gap: 8,
+                  paddingHorizontal: 14,
+                  paddingVertical: 10,
+                  borderRadius: 24,
+                  backgroundColor: "white",
+                },
+              ]}
+            >
+              <ActivityIndicator
+                accessibilityLabel="Loading memes"
+                color={c.pink}
+              />
+              <T size={14}>
+                {warmed
+                  ? "Loading next meme…"
+                  : `Loading memes · ${loaded}/${ids.length}`}
+              </T>
+            </View>
+          </View>
+        )}
       </View>
       <View style={[s.row, { gap: 26 }]}>
         <Circle
@@ -218,6 +341,7 @@ function SwipeableCardStack({
           n={37}
           icon="close"
           label="Skip meme"
+          disabled={!canSwipe}
           onPress={() => fly(-1)}
         />
         <Circle
@@ -228,8 +352,10 @@ function SwipeableCardStack({
           color="#ec9917"
           icon="arrow-undo"
           label="Undo swipe"
-          disabled={!useApp.getState().history.length}
-          onPress={undo}
+          disabled={!!leaving.length || !useApp.getState().history.length}
+          onPress={() => {
+            if (!busy.value) undo();
+          }}
         />
         <Circle
           raised
@@ -239,6 +365,7 @@ function SwipeableCardStack({
           color="white"
           icon="heart"
           label="Like meme"
+          disabled={!canSwipe}
           onPress={() => fly(1)}
         />
       </View>
@@ -254,24 +381,30 @@ export default function Feed() {
     history = useApp((s) => s.history);
   const categories = useApp((s) => s.categories);
   const feedKey = connection((s) => s.feedKey);
+  const [failed, setFailed] = useState(new Map<number, string>());
+  const onFailed = useCallback((id: number) => {
+    const card = memes[id];
+    if (card) setFailed((old) => new Map(old).set(id, card.image));
+  }, []);
+  // A broken URL should not block the queue or count as a skip.
+  const cards = useMemo(
+    () =>
+      failed.size
+        ? catalog.filter((card) => failed.get(card.id) !== card.image)
+        : catalog,
+    [failed, catalog],
+  );
   const [deck, setDeck] = useState(() =>
-    updateDeck(catalog, history, feedKey, filter, undefined, categories),
+    updateDeck(cards, history, feedKey, filter, undefined, categories),
   );
   // Reconcile before rendering children so no intermediate card is painted.
   if (
-    deck.cards !== catalog ||
+    deck.cards !== cards ||
     deck.history !== history ||
     deck.account !== feedKey ||
     deck.filter !== filter
   ) {
-    const next = updateDeck(
-      catalog,
-      history,
-      feedKey,
-      filter,
-      deck,
-      categories,
-    );
+    const next = updateDeck(cards, history, feedKey, filter, deck, categories);
     setDeck(next === deck ? { ...deck, history } : next);
   }
   const { ids } = deck;
@@ -313,16 +446,28 @@ export default function Feed() {
           />
         </View>
         {ids.length ? (
-          <SwipeableCardStack key={ids[0]} {...{ ids, w, h }} onMatch={set} />
+          <SwipeableCardStack
+            key={JSON.stringify([feedKey, filter])}
+            {...{ ids, w, h, onFailed }}
+            onMatch={set}
+          />
         ) : (
           <>
             <EmptyState
               text={
-                catalog.length
-                  ? "You’ve seen every meme here!"
-                  : "No memes yet. New uploads will appear here."
+                cards.length !== catalog.length
+                  ? "Some memes couldn’t load."
+                  : catalog.length
+                    ? "You’ve seen every meme here!"
+                    : "No memes yet. New uploads will appear here."
               }
             />
+            {cards.length !== catalog.length && (
+              <PrimaryButton
+                title="Retry images"
+                onPress={() => setFailed(new Map())}
+              />
+            )}
             {filter !== "All" && (
               <PrimaryButton
                 title="Show all categories"
