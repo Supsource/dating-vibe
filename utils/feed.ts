@@ -1,6 +1,8 @@
 type Meme = { id: number; caption: string; punchline?: string; tags: string[] };
 type Reaction = { id: number; like: boolean };
 
+const deckSize = 1 + 5; // Current card plus five mounted image previews.
+
 // A reproducible shuffle prevents polling and re-renders from moving a card
 // under the user's finger. Undo restores the previous draw.
 function randomFor(key: string) {
@@ -44,7 +46,7 @@ export function nextCards(
     seen.add(id);
     recent.add(card.caption);
     if (card.punchline) recent.add(card.punchline);
-    if (front.length === 3) return front;
+    if (front.length === deckSize) return front;
   }
   // Recent swipes have more influence when tastes change.
   for (let i = history.length - 1; i >= 0; i--) {
@@ -64,6 +66,7 @@ export function nextCards(
   // so even skipped categories can occasionally appear.
   const weights = new Map<string, number>();
   for (const [tag, score] of scores) weights.set(tag, Math.tanh(score / 2));
+  const slots = deckSize - front.length;
   const top: { id: number; rank: number }[] = [];
   for (const card of cards) {
     if (seen.has(card.id)) continue;
@@ -78,13 +81,13 @@ export function nextCards(
       (card.punchline && recent.has(card.punchline))
     )
       rank += 1000;
-    if (top.length === 3 && rank >= top[2].rank) continue;
+    if (top.length === slots && rank >= top[slots - 1].rank) continue;
     let i = top.length;
     while (i > 0 && top[i - 1].rank > rank) i--;
     top.splice(i, 0, { id: card.id, rank });
-    if (top.length > 3) top.pop();
+    if (top.length > slots) top.pop();
   }
-  return [...front, ...top.map((m) => m.id)].slice(0, 3);
+  return [...front, ...top.map((m) => m.id)];
 }
 
 type Deck = {
@@ -122,7 +125,7 @@ export function updateDeck(
           .map((h) => h.id),
       );
     }
-    pinned.push(...previous.ids.slice(0, 2));
+    pinned.push(...previous.ids);
   }
   return {
     cards,
