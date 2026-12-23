@@ -1,5 +1,5 @@
 import { compareTaste, type Taste } from "@/utils/compatibility";
-import { live, mutate, media } from "./live";
+import { live, mutate, media, saveSwipe } from "./live";
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
 import AsyncStorage from "@react-native-async-storage/async-storage";
@@ -92,7 +92,12 @@ export function swipe(id: number, like: boolean) {
 }
 export function undo() {
   if (live) {
-    void mutate("/reactions/latest", undefined, "DELETE");
+    const { history } = useApp.getState();
+    const last = history.at(-1);
+    if (last) {
+      saveSwipe({ id: last.id, like: null });
+      patch({ history: history.slice(0, -1) });
+    }
     return;
   }
   const { history, matches, threads } = useApp.getState(),
