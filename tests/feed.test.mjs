@@ -90,7 +90,7 @@ test("uploads wake an empty deck and keep the preview stable with sparse IDs", (
     .slice(0, 4)
     .map((card, i) => ({ ...card, id: 10021 + 2 * i }));
   const live = updateDeck(uploads, [], "member", "All", deck);
-  assert.equal(live.ids.length, 3);
+  assert.equal(live.ids.length, uploads.length);
   const updated = updateDeck(
     [...uploads, { ...cards[6], id: 10100 }],
     [],
@@ -107,4 +107,20 @@ test("uploads wake an empty deck and keep the preview stable with sparse IDs", (
     live,
   );
   assert.equal(after.ids[0], live.ids[1]);
+});
+
+test("all five preloaded cards advance in order through rapid swipes", () => {
+  let deck = updateDeck(cards, [], "user", "All");
+  for (let i = 0; i < 20; i++) {
+    const [id, ...preloaded] = deck.ids;
+    assert.equal(preloaded.length, 5);
+    deck = updateDeck(
+      cards,
+      [...deck.history, { id, like: i % 2 === 0 }],
+      "user",
+      "All",
+      deck,
+    );
+    assert.deepEqual(deck.ids.slice(0, 5), preloaded);
+  }
 });
